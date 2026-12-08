@@ -1,1 +1,0 @@
-$execute as @e[type=minecraft:item,tag=darkener_item] at @s if data entity @s Item.components."minecraft:custom_data"{darkener_id:$(id)} run function darkeners:track/dropped_found with storage darkeners:temp

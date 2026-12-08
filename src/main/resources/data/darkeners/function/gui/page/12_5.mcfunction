@@ -1,4 +1,0 @@
-tellraw @s {"text":"━━━━━━ Choose your lightworld object ━━━━━━","color":"dark_aqua"}
-function darkeners:gui/letters
-tellraw @s [{"text": "[Loom]", "color": "white", "clickEvent": {"action": "run_command", "value": "/trigger dk_pick set 688"}, "hoverEvent": {"action": "show_item", "contents": {"id": "minecraft:loom", "count": 1}}}, {"text": " "}]
-tellraw @s [{"text": "◀ Prev", "color": "aqua", "clickEvent": {"action": "run_command", "value": "/trigger dk_pick set 20002"}}, {"text": "  L 5/5  ", "color": "gray"}, {"text": "Next ▶", "color": "dark_gray"}, {"text": "    "}, {"text": "[Random]", "color": "light_purple", "clickEvent": {"action": "run_command", "value": "/trigger dk_pick set 30001"}}, {"text": " "}, {"text": "[Reset to head]", "color": "red", "clickEvent": {"action": "run_command", "value": "/trigger dk_pick set 30002"}}]
