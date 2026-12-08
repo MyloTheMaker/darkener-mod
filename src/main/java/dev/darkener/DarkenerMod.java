@@ -7,6 +7,7 @@ import dev.darkener.DarkenerData.Profile;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.command.CommandSource;
@@ -28,6 +29,7 @@ public class DarkenerMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(Manager::tick);
         ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register((be, world) -> Manager.trackBlockEntity(be));
         ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register((be, world) -> Manager.untrackBlockEntity(be));
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> Manager.entityLoaded(entity));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> Manager.forget(handler.getPlayer().getUuid()));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
     }

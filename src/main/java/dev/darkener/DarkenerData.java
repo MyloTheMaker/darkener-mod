@@ -37,6 +37,8 @@ public class DarkenerData extends PersistentState {
         public boolean glow = true;
         public boolean plantner; // living plant instead of a Darkener object
         public boolean planted;  // a Plantner whose item was planted / potted as a block
+        public Vec3d holdPos;    // where a holding Darkener is frozen (not saved)
+        public RegistryKey<World> holdDim;
         public long cooldown;    // anti-spam for itemform/itemhold (not saved)
         public boolean wilted;   // the plant was destroyed while an item: weakened on return
         public int darkTicks;    // time spent away from the light (not saved)

@@ -1,5 +1,8 @@
 package dev.darkener;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.BundleContentsComponent;
@@ -59,6 +62,42 @@ public final class Tokens {
             }
         }
         return null;
+    }
+
+    /**
+     * Removes retired Darkener items (token not in {@code active}) hidden inside shulker boxes / bundles, at any depth.
+     * Returns true if the stack was changed. Active tokens are kept.
+     */
+    public static boolean purgeNested(ItemStack outer, Set<UUID> active) {
+        if (outer == null || outer.isEmpty()) return false;
+        boolean changed = false;
+        ContainerComponent cc = outer.get(DataComponentTypes.CONTAINER);
+        if (cc != null) {
+            List<ItemStack> keep = new ArrayList<>();
+            boolean dirty = false;
+            for (ItemStack in : cc.iterateNonEmpty()) {
+                ItemStack c = in.copy();
+                UUID t = read(c);
+                if (t != null && !active.contains(t)) { dirty = true; continue; }
+                if (purgeNested(c, active)) dirty = true;
+                keep.add(c);
+            }
+            if (dirty) { outer.set(DataComponentTypes.CONTAINER, ContainerComponent.fromStacks(keep)); changed = true; }
+        }
+        BundleContentsComponent bc = outer.get(DataComponentTypes.BUNDLE_CONTENTS);
+        if (bc != null) {
+            List<ItemStack> keep = new ArrayList<>();
+            boolean dirty = false;
+            for (ItemStack in : bc.iterate()) {
+                ItemStack c = in.copy();
+                UUID t = read(c);
+                if (t != null && !active.contains(t)) { dirty = true; continue; }
+                if (purgeNested(c, active)) dirty = true;
+                keep.add(c);
+            }
+            if (dirty) { outer.set(DataComponentTypes.BUNDLE_CONTENTS, new BundleContentsComponent(keep)); changed = true; }
+        }
+        return changed;
     }
 
     public static Item resolve(String id) {

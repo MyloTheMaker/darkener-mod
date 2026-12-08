@@ -59,6 +59,8 @@ public final class Manager {
     private static final Map<UUID, Set<UUID>> LAST_HELD = new HashMap<>();
     private static final Map<UUID, Boolean> WAS_OVERWORLD = new HashMap<>();
     private static final Map<UUID, ItemStack> SNAP = new HashMap<>();
+    private static final List<BlockEntity> NEW_BES = new ArrayList<>();
+    private static final List<Entity> NEW_ENTS = new ArrayList<>();
     private static int heavyScans = 0;
     private static Set<String> bannedRef = Set.of();
 
@@ -66,7 +68,10 @@ public final class Manager {
 
     private Manager() {}
 
-    public static void trackBlockEntity(BlockEntity be) { BLOCK_ENTITIES.add(be); }
+    public static void trackBlockEntity(BlockEntity be) { BLOCK_ENTITIES.add(be); NEW_BES.add(be); }
+    public static void entityLoaded(Entity e) {
+        if (e instanceof ItemEntity || e instanceof Inventory || e instanceof InventoryOwner) NEW_ENTS.add(e);
+    }
     public static void untrackBlockEntity(BlockEntity be) { BLOCK_ENTITIES.remove(be); }
     public static void forget(UUID player) { LAST_HELD.remove(player); WAS_OVERWORLD.remove(player); }
 
@@ -94,6 +99,7 @@ public final class Manager {
             }
             boolean transformed = pr != null && pr.transformed;
             if (pr != null && pr.enabled && pr.plantner) plantTick(p, pr, data, overworld);
+            if (pr != null && pr.holding && pr.enabled) freeze(server, p, pr);
 
             // A player arriving back in the Overworld collects Darkener items lying nearby.
             if (was != null && !was && overworld && !transformed) giveNearby(data, p);
@@ -105,6 +111,23 @@ public final class Manager {
             }
         }
         if (server.getTicks() % SCAN_INTERVAL == 0) scan(server, data);
+    }
+
+    /** A Darkener editing their held item cannot move (and is protected while helpless). */
+    private static void freeze(MinecraftServer server, ServerPlayerEntity p, Profile pr) {
+        if (pr.holdPos == null) { pr.holdPos = p.getPos(); pr.holdDim = p.getWorld().getRegistryKey(); }
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 255, false, false, true));
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 40, 200, false, false, false));
+        p.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 40, 4, false, false, false));
+        if (p.hasVehicle()) p.stopRiding();
+        ServerWorld w = server.getWorld(pr.holdDim);
+        if (w == null) return;
+        p.fallDistance = 0;
+        Vec3d at = p.getPos();
+        if (p.getServerWorld() != w || at.squaredDistanceTo(pr.holdPos) > 0.0025) {
+            p.teleport(w, pr.holdPos.x, pr.holdPos.y, pr.holdPos.z, p.getYaw(), p.getPitch());
+            p.setVelocity(Vec3d.ZERO);
+        }
     }
 
     /** Plantners are living plants: they can only survive a limited time away from the light. */
@@ -154,7 +177,13 @@ public final class Manager {
     /** The Darkener player stops being a Darkener while transformed. */
     public static void cancel(DarkenerData data, ServerPlayerEntity p, Profile pr) {
         clearHeld(p);
+        if (pr.holding) {
+            p.removeStatusEffect(StatusEffects.SLOWNESS);
+            p.removeStatusEffect(StatusEffects.JUMP_BOOST);
+            p.removeStatusEffect(StatusEffects.RESISTANCE);
+        }
         pr.holding = false;
+        pr.holdPos = null;
         pr.manual = false;
         pr.planted = false;
         pr.transformed = false;
@@ -262,6 +291,32 @@ public final class Manager {
             }
             if (inOverworld(p)) {
                 if (!held.isEmpty()) LAST_HELD.put(p.getUuid(), held); else LAST_HELD.remove(p.getUuid());
+            }
+        }
+
+        // Things that just loaded (chunk load, entity spawn) may hold retired copies from while they were unloaded.
+        if (!NEW_BES.isEmpty() || !NEW_ENTS.isEmpty()) {
+            List<BlockEntity> bes = new ArrayList<>(NEW_BES);
+            List<Entity> ents = new ArrayList<>(NEW_ENTS);
+            NEW_BES.clear();
+            NEW_ENTS.clear();
+            Map<UUID, Loc> ignore = new HashMap<>();
+            for (BlockEntity be : bes) {
+                if (be.isRemoved() || !(be instanceof Inventory inv) || be.getWorld() == null) continue;
+                Loc l = new Loc(Kind.BLOCK, be.getWorld().getRegistryKey(), Vec3d.ofCenter(be.getPos()), null);
+                if (scanInventoryPurge(inv, l, ignore, active)) be.markDirty();
+            }
+            for (Entity e : ents) {
+                if (e.isRemoved()) continue;
+                if (e instanceof ItemEntity ie) {
+                    Tokens.purgeNested(ie.getStack(), active);
+                    UUID t = Tokens.read(ie.getStack());
+                    if (t != null && !active.contains(t)) ie.discard();
+                } else {
+                    Loc l = new Loc(Kind.ENTITY, e.getWorld().getRegistryKey(), e.getPos(), e.getUuid());
+                    if (e instanceof Inventory inv) scanInventoryPurge(inv, l, ignore, active);
+                    if (e instanceof InventoryOwner io) scanInventoryPurge(io.getInventory(), l, ignore, active);
+                }
             }
         }
 
@@ -389,6 +444,13 @@ public final class Manager {
         }
         // The plant is gone: broken or burned plants hurt; a sapling that grew up is not a wound.
         if (w.getBlockState(pos).isAir() || w.getBlockState(pos).getFluidState().isEmpty() == false) pr.wilted = true;
+        // Breaking the plant drops a plain copy of it; remove that so uprooting cannot duplicate the plant.
+        net.minecraft.item.Item plantItem = Tokens.resolve(pr.item);
+        for (ItemEntity drop : w.getEntitiesByClass(ItemEntity.class, new Box(pos).expand(2.5),
+                x -> x.getStack().isOf(plantItem) && x.getStack().getCount() == 1
+                    && Tokens.read(x.getStack()) == null && x.getItemAge() <= 40)) {
+            drop.discard();
+        }
         pr.token = UUID.randomUUID();
         spawnItem(w, l.pos(), d, pr);
         d.sendMessage(Text.literal("You were uprooted."), true);
@@ -411,6 +473,7 @@ public final class Manager {
             if (e instanceof ServerPlayerEntity) continue;
             RegistryKey<World> dim = w.getRegistryKey();
             if (e instanceof ItemEntity ie) {
+                Tokens.purgeNested(ie.getStack(), active);
                 UUID t = Tokens.read(ie.getStack());
                 boolean nested = false;
                 if (t == null) { t = Tokens.readNested(ie.getStack()); nested = true; }
@@ -468,6 +531,7 @@ public final class Manager {
         for (int i = 0; i < inv.size(); i++) {
             ItemStack st = inv.getStack(i);
             if (st.isEmpty()) continue;
+            Tokens.purgeNested(st, active);
             UUID t = Tokens.read(st);
             boolean direct = t != null;
             if (t == null) t = Tokens.readNested(st);
@@ -488,6 +552,7 @@ public final class Manager {
         for (int i = 0; i < inv.size(); i++) {
             ItemStack st = inv.getStack(i);
             if (st.isEmpty()) continue;
+            if (Tokens.purgeNested(st, active)) changed = true;
             UUID t = Tokens.read(st);
             boolean direct = t != null;
             if (t == null) t = Tokens.readNested(st);
@@ -582,6 +647,10 @@ public final class Manager {
             }
             clearHeld(p);
             pr.holding = false;
+            pr.holdPos = null;
+            p.removeStatusEffect(StatusEffects.SLOWNESS);
+            p.removeStatusEffect(StatusEffects.JUMP_BOOST);
+            p.removeStatusEffect(StatusEffects.RESISTANCE);
             if (!inOverworld(p)) pr.manual = true; // otherwise the dark world would restore you at once
             transform(data, p, pr);
             return found != null ? "Your item was updated and you are an object again." : "You are an object again (your held item was not found; the previous version was kept).";
@@ -598,9 +667,12 @@ public final class Manager {
         p.teleport(w, safe.x, safe.y, safe.z, p.getYaw(), p.getPitch());
         p.changeGameMode(GameMode.SURVIVAL);
         p.getInventory().offerOrDrop(Tokens.make(p, pr.item, null, pr.snapshot));
+        pr.snapshot = null; // the held copy is now the only one: a lost copy must never be restored from old data
+        pr.holdPos = safe;
+        pr.holdDim = w.getRegistryKey();
         fx(w, safe);
         data.markDirty();
-        return "You are holding your item. Edit it, then use /darkner itemhold again to turn back into it.";
+        return "You are holding your item and cannot move. Edit it, then use /darkner itemhold again to turn back into it.";
     }
 
     /** Removes held (editable) Darkener items from a player's inventory. */
