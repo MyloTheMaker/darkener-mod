@@ -65,11 +65,46 @@ public class DarkenerMod implements ModInitializer {
                         setItem(p, id.toString());
                         return 1;
                     })))
+            .then(CommandManager.literal("where")
+                .executes(c -> {
+                    ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    c.getSource().sendFeedback(() -> Text.literal("Your item: " + Manager.describe(c.getSource().getServer(), data.profile(p.getUuid()))), false);
+                    return 1;
+                }))
+            .then(CommandManager.literal("list")
+                .requires(s -> s.hasPermissionLevel(2))
+                .executes(c -> {
+                    var server = c.getSource().getServer();
+                    DarkenerData data = DarkenerData.get(server);
+                    int n = 0;
+                    for (var e : data.profiles.entrySet()) {
+                        if (!e.getValue().enabled) continue;
+                        ServerPlayerEntity pl = server.getPlayerManager().getPlayer(e.getKey());
+                        String nm = pl != null ? pl.getName().getString() : e.getKey().toString();
+                        String line = nm + ": " + Manager.describe(server, e.getValue());
+                        c.getSource().sendFeedback(() -> Text.literal(line), false);
+                        n++;
+                    }
+                    if (n == 0) c.getSource().sendFeedback(() -> Text.literal("No Darkeners."), false);
+                    return n;
+                }))
+            .then(CommandManager.literal("selfservice")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("allowed", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                    .executes(c -> {
+                        boolean v = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "allowed");
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.selfService = v;
+                        data.markDirty();
+                        c.getSource().sendFeedback(() -> Text.literal("Players " + (v ? "can" : "cannot") + " use /darkener become and revert on themselves."), false);
+                        return 1;
+                    })))
             .then(CommandManager.literal("recover")
                 .requires(s -> s.hasPermissionLevel(2))
                 .executes(c -> {
                     int n = Manager.recoverAll(c.getSource().getServer());
-                    c.getSource().sendFeedback(() -> Text.literal("Recreated " + n + " Darkener item(s)."), true);
+                    c.getSource().sendFeedback(() -> Text.literal("Recreated " + n + " Darkener item(s)."), false);
                     return n;
                 }))
             .then(CommandManager.literal("range")
@@ -80,28 +115,39 @@ public class DarkenerMod implements ModInitializer {
                         DarkenerData data = DarkenerData.get(c.getSource().getServer());
                         data.range = n;
                         data.markDirty();
-                        c.getSource().sendFeedback(() -> Text.literal("Darkener pickup range set to " + n + " blocks."), true);
+                        c.getSource().sendFeedback(() -> Text.literal("Darkener pickup range set to " + n + " blocks."), false);
                         return n;
                     }))));
     }
 
+    private static boolean denied(ServerCommandSource src, DarkenerData data, ServerPlayerEntity target) {
+        if (src.hasPermissionLevel(2)) return false;
+        if (!data.selfService || src.getPlayer() != target) {
+            src.sendError(Text.literal("You are not allowed to do that."));
+            return true;
+        }
+        return false;
+    }
+
     private static int become(ServerCommandSource src, ServerPlayerEntity target) {
         DarkenerData data = DarkenerData.get(src.getServer());
+        if (denied(src, data, target)) return 0;
         Profile pr = data.profile(target.getUuid());
         pr.enabled = true;
         data.markDirty();
-        src.sendFeedback(() -> Text.literal(target.getName().getString() + " is now a Darkener."), true);
+        src.sendFeedback(() -> Text.literal(target.getName().getString() + " is now a Darkener."), false);
         openMenu(target, "");
         return 1;
     }
 
     private static int revert(ServerCommandSource src, ServerPlayerEntity target) {
         DarkenerData data = DarkenerData.get(src.getServer());
+        if (denied(src, data, target)) return 0;
         Profile pr = data.profile(target.getUuid());
         pr.enabled = false;
         if (pr.transformed) Manager.cancel(data, target, pr);
         data.markDirty();
-        src.sendFeedback(() -> Text.literal(target.getName().getString() + " is no longer a Darkener."), true);
+        src.sendFeedback(() -> Text.literal(target.getName().getString() + " is no longer a Darkener."), false);
         return 1;
     }
 
@@ -129,6 +175,7 @@ public class DarkenerMod implements ModInitializer {
     public static void setItem(ServerPlayerEntity p, String itemId) {
         DarkenerData data = DarkenerData.get(p.getServer());
         Profile pr = data.profile(p.getUuid());
+        if (!itemId.equals(pr.item)) pr.snapshot = null; // different item: old saved data no longer applies
         pr.item = itemId;
         Manager.refreshItem(data, p, pr);
         data.markDirty();

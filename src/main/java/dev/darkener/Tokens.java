@@ -1,11 +1,9 @@
 package dev.darkener;
 
-import java.util.List;
 import java.util.UUID;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.BundleContentsComponent;
 import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.component.type.LoreComponent;
 import net.minecraft.component.type.NbtComponent;
 import net.minecraft.component.type.ProfileComponent;
 import net.minecraft.item.Item;
@@ -63,19 +61,35 @@ public final class Tokens {
         return item == Items.AIR ? Items.PLAYER_HEAD : item;
     }
 
-    public static ItemStack make(ServerPlayerEntity owner, String itemId, UUID token) {
+    /** The stack that carries the given token: the stack itself, or the matching item nested inside it. */
+    public static ItemStack stackFor(ItemStack outer, UUID token) {
+        if (token.equals(read(outer))) return outer;
+        ContainerComponent cc = outer.get(DataComponentTypes.CONTAINER);
+        if (cc != null) {
+            for (ItemStack in : cc.iterateNonEmpty()) if (token.equals(read(in))) return in;
+        }
+        BundleContentsComponent bc = outer.get(DataComponentTypes.BUNDLE_CONTENTS);
+        if (bc != null) {
+            for (ItemStack in : bc.iterate()) if (token.equals(read(in))) return in;
+        }
+        return null;
+    }
+
+    /** Builds the Darkener item. A snapshot of the same item type keeps its saved data (book text, enchantments...). */
+    public static ItemStack make(ServerPlayerEntity owner, String itemId, UUID token, ItemStack snapshot) {
         Item item = resolve(itemId);
-        ItemStack st = new ItemStack(item);
-        NbtCompound n = new NbtCompound();
+        ItemStack st = (snapshot != null && !snapshot.isEmpty() && snapshot.getItem() == item) ? snapshot.copy() : new ItemStack(item);
+        st.setCount(1);
+        NbtComponent existing = st.get(DataComponentTypes.CUSTOM_DATA);
+        NbtCompound n = existing == null ? new NbtCompound() : existing.copyNbt();
         n.putString(KEY, token.toString());
         n.putString("darkener_owner", owner.getUuidAsString());
         st.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(n));
-        st.set(DataComponentTypes.CUSTOM_NAME,
-            Text.literal(owner.getName().getString() + "'s Darkener")
-                .styled(s -> s.withColor(Formatting.DARK_AQUA).withItalic(false)));
-        st.set(DataComponentTypes.LORE, new LoreComponent(List.of(
-            Text.literal("A Darkener's lightworld object").styled(s -> s.withColor(Formatting.GRAY).withItalic(false)))));
-        if (item == Items.PLAYER_HEAD) {
+        st.set(DataComponentTypes.CUSTOM_NAME, Text.empty()
+            .append(item.getName())
+            .append(Text.literal(" (" + owner.getName().getString() + ")").styled(s -> s.withColor(Formatting.DARK_AQUA)))
+            .styled(s -> s.withItalic(false)));
+        if (item == Items.PLAYER_HEAD && st.get(DataComponentTypes.PROFILE) == null) {
             st.set(DataComponentTypes.PROFILE, new ProfileComponent(owner.getGameProfile()));
         }
         return st;

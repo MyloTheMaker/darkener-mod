@@ -23,6 +23,7 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.entity.InventoryOwner;
 import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.FluidTags;
@@ -46,6 +47,7 @@ public final class Manager {
     /** Token each player was holding the last time we saw them in the Overworld (inventory-swap handoff). */
     private static final Map<UUID, UUID> LAST_HELD = new HashMap<>();
     private static final Map<UUID, Boolean> WAS_OVERWORLD = new HashMap<>();
+    private static final Map<UUID, ItemStack> SNAP = new HashMap<>();
     private static int heavyScans = 0;
 
     private Manager() {}
@@ -99,17 +101,20 @@ public final class Manager {
         spawnItem(w, p.getPos(), p, pr);
         pr.loc = new Loc(Kind.ITEM, w.getRegistryKey(), p.getPos(), null);
         p.changeGameMode(GameMode.SPECTATOR);
+        p.sendMessage(Text.literal("You are now an object in the light world."), true);
         data.markDirty();
     }
 
     private static void spawnItem(ServerWorld w, Vec3d pos, ServerPlayerEntity owner, Profile pr) {
-        ItemStack stack = Tokens.make(owner, pr.item, pr.token);
+        ItemStack stack = Tokens.make(owner, pr.item, pr.token, pr.snapshot);
         ItemEntity e = new ItemEntity(w, pos.x, pos.y, pos.z, stack);
         e.setVelocity(Vec3d.ZERO);
         e.setPickupDelay(0);
         e.setNeverDespawn();
         e.setInvulnerable(true);
         e.setGlowing(true);
+        e.setCustomName(stack.getName());
+        e.setCustomNameVisible(true);
         w.spawnEntity(e);
         pr.loc = new Loc(Kind.ITEM, w.getRegistryKey(), pos, e.getUuid());
     }
@@ -153,6 +158,7 @@ public final class Manager {
         Vec3d safe = safeSpot(w, pos);
         d.teleport(w, safe.x, safe.y, safe.z, d.getYaw(), d.getPitch());
         d.changeGameMode(GameMode.SURVIVAL);
+        d.sendMessage(Text.literal("You have returned in the dark world."), true);
         if (pr.token != null) LAST_HELD.values().removeIf(t -> t.equals(pr.token));
         pr.transformed = false;
         pr.token = null; // the item left behind is an orphan and is purged by the next scan
@@ -194,6 +200,7 @@ public final class Manager {
             if (pr.transformed && pr.token != null) active.add(pr.token);
         }
         Map<UUID, Loc> found = new HashMap<>();
+        SNAP.clear();
 
         // Players: inventory, offhand, armor and ender chest. Cheap, so always done (also purges stale items).
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
@@ -227,6 +234,12 @@ public final class Manager {
             if (loc != null) {
                 pr.loc = loc;
                 pr.missing = 0;
+                ItemStack seen = SNAP.get(pr.token);
+                if (seen != null && !ItemStack.areEqual(seen, pr.snapshot == null ? ItemStack.EMPTY : pr.snapshot)) {
+                    pr.snapshot = seen.copy();
+                    pr.item = Registries.ITEM.getId(seen.getItem()).toString();
+                    data.markDirty();
+                }
                 if (loc.dim() != World.OVERWORLD) {
                     ServerWorld w = server.getWorld(loc.dim());
                     if (w != null) restore(data, d, pr, w, loc.pos());
@@ -273,7 +286,7 @@ public final class Manager {
                 boolean nested = false;
                 if (t == null) { t = Tokens.readNested(ie.getStack()); nested = true; }
                 if (t == null) continue;
-                if (active.contains(t)) found.putIfAbsent(t, new Loc(Kind.ITEM, dim, ie.getPos(), ie.getUuid()));
+                if (active.contains(t)) hit(found, t, new Loc(Kind.ITEM, dim, ie.getPos(), ie.getUuid()), ie.getStack());
                 else if (!nested) purge.add(ie);
                 continue;
             }
@@ -281,7 +294,7 @@ public final class Manager {
             if (e instanceof ItemFrameEntity f) {
                 UUID t = firstToken(f.getHeldItemStack());
                 if (t != null) {
-                    if (active.contains(t)) found.putIfAbsent(t, loc);
+                    if (active.contains(t)) hit(found, t, loc, f.getHeldItemStack());
                     else if (Tokens.read(f.getHeldItemStack()) != null) f.setHeldItemStack(ItemStack.EMPTY);
                 }
             }
@@ -292,12 +305,19 @@ public final class Manager {
                     ItemStack st = le.getEquippedStack(slot);
                     UUID t = firstToken(st);
                     if (t == null) continue;
-                    if (active.contains(t)) found.putIfAbsent(t, loc);
+                    if (active.contains(t)) hit(found, t, loc, st);
                     else if (Tokens.read(st) != null) le.equipStack(slot, ItemStack.EMPTY);
                 }
             }
         }
         for (ItemEntity ie : purge) ie.discard();
+    }
+
+    private static void hit(Map<UUID, Loc> found, UUID t, Loc loc, ItemStack outer) {
+        if (found.putIfAbsent(t, loc) == null) {
+            ItemStack inner = Tokens.stackFor(outer, t);
+            if (inner != null) SNAP.put(t, inner.copy());
+        }
     }
 
     private static UUID firstToken(ItemStack s) {
@@ -316,7 +336,7 @@ public final class Manager {
             if (t == null) t = Tokens.readNested(st);
             if (t == null) continue;
             if (active.contains(t)) {
-                found.putIfAbsent(t, loc);
+                hit(found, t, loc, st);
                 if (heldActive == null) heldActive = t;
             } else if (direct) {
                 inv.setStack(i, ItemStack.EMPTY);
@@ -334,7 +354,7 @@ public final class Manager {
             boolean direct = t != null;
             if (t == null) t = Tokens.readNested(st);
             if (t == null) continue;
-            if (active.contains(t)) found.putIfAbsent(t, loc);
+            if (active.contains(t)) hit(found, t, loc, st);
             else if (direct) { inv.setStack(i, ItemStack.EMPTY); changed = true; }
         }
         return changed;
@@ -373,7 +393,27 @@ public final class Manager {
             && !s.getFluidState().isIn(FluidTags.LAVA);
     }
 
+    public static String describe(MinecraftServer server, Profile pr) {
+        if (!pr.transformed) return pr.enabled ? "Darkener (not transformed)" : "not a Darkener";
+        Loc l = pr.loc;
+        if (l == null) return "transformed, location unknown";
+        String where = switch (l.kind()) {
+            case PLAYER -> "held by " + name(server, l.ref());
+            case PLAYER_ENDER -> "in the ender chest of " + name(server, l.ref());
+            case ITEM -> "on the ground";
+            case ENTITY -> "held by an entity or in an entity's storage";
+            case BLOCK -> "in a container";
+        };
+        return where + " at " + (int) l.pos().x + " " + (int) l.pos().y + " " + (int) l.pos().z + " in " + l.dim().getValue();
+    }
+
+    private static String name(MinecraftServer server, UUID id) {
+        if (id == null) return "?";
+        ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+        return p != null ? p.getName().getString() : id.toString();
+    }
+
     public static void message(ServerPlayerEntity p, String text) {
-        p.sendMessage(Text.literal(text), false);
+        p.sendMessage(Text.literal(text), true);
     }
 }

@@ -3,8 +3,10 @@ package dev.darkener;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.RegistryWrapper;
@@ -26,11 +28,13 @@ public class DarkenerData extends PersistentState {
         public String item = "minecraft:player_head";
         public UUID token;
         public Loc loc;
+        public ItemStack snapshot; // last seen state of the item (book text, enchants, contents...)
         public int missing; // ticks the item has not been found (not saved)
     }
 
     public final Map<UUID, Profile> profiles = new HashMap<>();
     public int range = 16;
+    public boolean selfService = true;
 
     public static final PersistentState.Type<DarkenerData> TYPE =
         new PersistentState.Type<>(DarkenerData::new, DarkenerData::fromNbt, null);
@@ -46,6 +50,7 @@ public class DarkenerData extends PersistentState {
     @Override
     public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
         nbt.putInt("range", range);
+        nbt.putBoolean("selfService", selfService);
         NbtCompound all = new NbtCompound();
         for (Map.Entry<UUID, Profile> e : profiles.entrySet()) {
             Profile p = e.getValue();
@@ -54,6 +59,9 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("transformed", p.transformed);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
+            if (p.snapshot != null && !p.snapshot.isEmpty()) {
+                ItemStack.CODEC.encodeStart(lookup.getOps(NbtOps.INSTANCE), p.snapshot).result().ifPresent(el -> c.put("snapshot", el));
+            }
             if (p.loc != null) {
                 NbtCompound l = new NbtCompound();
                 l.putString("kind", p.loc.kind().name());
@@ -73,6 +81,7 @@ public class DarkenerData extends PersistentState {
     public static DarkenerData fromNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
         DarkenerData d = new DarkenerData();
         if (nbt.contains("range")) d.range = Math.max(1, nbt.getInt("range"));
+        if (nbt.contains("selfService")) d.selfService = nbt.getBoolean("selfService");
         NbtCompound all = nbt.getCompound("profiles");
         for (String key : all.getKeys()) {
             try {
@@ -82,6 +91,9 @@ public class DarkenerData extends PersistentState {
                 p.transformed = c.getBoolean("transformed");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
+                if (c.contains("snapshot")) {
+                    ItemStack.CODEC.parse(lookup.getOps(NbtOps.INSTANCE), c.get("snapshot")).result().ifPresent(st -> p.snapshot = st);
+                }
                 if (c.contains("loc", NbtElement.COMPOUND_TYPE)) {
                     NbtCompound l = c.getCompound("loc");
                     Identifier dim = Identifier.tryParse(l.getString("dim"));
