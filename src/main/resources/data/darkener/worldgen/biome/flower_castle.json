@@ -1,0 +1,59 @@
+{
+ "has_precipitation": false,
+ "temperature": 0.7,
+ "downfall": 0.4,
+ "effects": {
+  "sky_color": 2361904,
+  "fog_color": 4199502,
+  "water_color": 13131992,
+  "water_fog_color": 4596043,
+  "grass_color": 14180520,
+  "foliage_color": 16752856,
+  "particle": {
+   "options": {
+    "type": "minecraft:spore_blossom_air"
+   },
+   "probability": 0.004
+  }
+ },
+ "carvers": [],
+ "features": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   "minecraft:flower_default"
+  ],
+  []
+ ],
+ "spawners": {
+  "monster": [
+   {
+    "type": "minecraft:skeleton",
+    "weight": 40,
+    "minCount": 1,
+    "maxCount": 2
+   },
+   {
+    "type": "minecraft:enderman",
+    "weight": 20,
+    "minCount": 1,
+    "maxCount": 2
+   }
+  ],
+  "creature": [],
+  "ambient": [],
+  "axolotls": [],
+  "underground_water_creature": [],
+  "water_creature": [],
+  "water_ambient": [],
+  "misc": []
+ },
+ "spawn_costs": {}
+}
