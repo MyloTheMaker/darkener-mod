@@ -56,6 +56,69 @@ public class DarkenerMod implements ModInitializer {
                         data.markDirty();
                         return reply(c.getSource(), m == 0 ? "Plantners can stay in dark worlds indefinitely." : "Plantners wilt after " + m + " minutes in dark worlds.");
                     })))
+            .then(CommandManager.literal("knight")
+                .then(CommandManager.literal("give")
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .then(CommandManager.argument("player", EntityArgumentType.player())
+                        .executes(c -> giveKnight(c.getSource(), EntityArgumentType.getPlayer(c, "player")))))
+                .then(CommandManager.literal("remove")
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .then(CommandManager.argument("player", EntityArgumentType.player())
+                        .executes(c -> removeKnight(c.getSource(), EntityArgumentType.getPlayer(c, "player")))))
+                .then(CommandManager.literal("fly").requires(DarkenerMod::opOrKnight).executes(c -> {
+                    ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
+                    Profile pr = DarkenerData.get(c.getSource().getServer()).profile(p.getUuid());
+                    pr.fly = !pr.fly;
+                    Knight.setFlight(p, pr.fly);
+                    DarkenerData.get(c.getSource().getServer()).markDirty();
+                    return reply(c.getSource(), pr.fly ? "You levitate." : "You descend.");
+                }))
+                .then(CommandManager.literal("slash").requires(DarkenerMod::opOrKnight)
+                    .executes(c -> reply(c.getSource(), Knight.slash(c.getSource().getPlayerOrThrow()))))
+                .then(CommandManager.literal("knives").requires(DarkenerMod::opOrKnight)
+                    .executes(c -> reply(c.getSource(), Knight.knives(c.getSource().getPlayerOrThrow()))))
+                .then(CommandManager.literal("pull").requires(DarkenerMod::opOrKnight)
+                    .executes(c -> reply(c.getSource(), Knight.pull(c.getSource().getPlayerOrThrow()))))
+                .then(CommandManager.literal("roar").requires(DarkenerMod::opOrKnight)
+                    .executes(c -> reply(c.getSource(), Knight.roar(c.getSource().getPlayerOrThrow()))))
+                .then(CommandManager.literal("dash").requires(DarkenerMod::opOrKnight)
+                    .executes(c -> reply(c.getSource(), Knight.dash(c.getSource().getPlayerOrThrow())))))
+            .then(CommandManager.literal("fountain")
+                .requires(DarkenerMod::opOrKnight)
+                .then(CommandManager.literal("create").executes(c -> {
+                    ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    data.fountains.add(new DarkenerData.Fountain(p.getWorld().getRegistryKey(),
+                        new net.minecraft.util.math.Vec3d(Math.floor(p.getX()) + 0.5, Math.floor(p.getY()), Math.floor(p.getZ()) + 0.5), true));
+                    data.markDirty();
+                    return reply(c.getSource(), "A Dark Fountain opens here." + (data.fountainMode ? "" : " (Fountain mode is off: use /darkner fountain mode fountains.)"));
+                }))
+                .then(CommandManager.literal("close").executes(c -> setFountain(c.getSource(), 0)))
+                .then(CommandManager.literal("open").executes(c -> setFountain(c.getSource(), 1)))
+                .then(CommandManager.literal("remove").executes(c -> setFountain(c.getSource(), 2)))
+                .then(CommandManager.literal("list").executes(c -> {
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    if (data.fountains.isEmpty()) return reply(c.getSource(), "No Dark Fountains.");
+                    for (var f : data.fountains) {
+                        String line = (f.open() ? "OPEN " : "closed ") + f.dim().getValue() + " " + (int) f.pos().x + " " + (int) f.pos().y + " " + (int) f.pos().z;
+                        c.getSource().sendFeedback(() -> Text.literal(line), false);
+                    }
+                    return data.fountains.size();
+                }))
+                .then(CommandManager.literal("mode")
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .then(CommandManager.literal("manual").executes(c -> {
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.fountainMode = false;
+                        data.markDirty();
+                        return reply(c.getSource(), "Gate is controlled manually (/darkner gate).");
+                    }))
+                    .then(CommandManager.literal("fountains").executes(c -> {
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.fountainMode = true;
+                        data.markDirty();
+                        return reply(c.getSource(), "Gate is open while at least one Dark Fountain is open.");
+                    }))))
             .then(CommandManager.literal("revert")
                 .executes(c -> revert(c.getSource(), c.getSource().getPlayerOrThrow()))
                 .then(CommandManager.argument("player", EntityArgumentType.player())
@@ -181,7 +244,7 @@ public class DarkenerMod implements ModInitializer {
                     ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
                     DarkenerData data = DarkenerData.get(c.getSource().getServer());
                     c.getSource().sendFeedback(() -> Text.literal("Your item: " + Manager.describe(c.getSource().getServer(), data.profile(p.getUuid()))
-                        + " | Gate: " + (data.gateOpen ? "open" : "closed")), false);
+                        + " | Gate: " + (data.gate() ? "open" : "closed")), false);
                     return 1;
                 }))
             .then(CommandManager.literal("list")
@@ -191,7 +254,7 @@ public class DarkenerMod implements ModInitializer {
                     DarkenerData data = DarkenerData.get(server);
                     int n = 0;
                     for (var e : data.profiles.entrySet()) {
-                        if (!e.getValue().enabled) continue;
+                        if (!e.getValue().enabled && !e.getValue().knight) continue;
                         ServerPlayerEntity pl = server.getPlayerManager().getPlayer(e.getKey());
                         String nm = pl != null ? pl.getName().getString() : e.getKey().toString();
                         String line = nm + ": " + Manager.describe(server, e.getValue());
@@ -242,6 +305,58 @@ public class DarkenerMod implements ModInitializer {
         d.register(CommandManager.literal("darkener").redirect(root));
     }
 
+    private static boolean isKnight(ServerCommandSource s) {
+        ServerPlayerEntity p = s.getPlayer();
+        if (p == null) return false;
+        Profile pr = DarkenerData.get(s.getServer()).profiles.get(p.getUuid());
+        return pr != null && pr.knight;
+    }
+
+    private static boolean opOrKnight(ServerCommandSource s) {
+        return s.hasPermissionLevel(2) || isKnight(s);
+    }
+
+    private static int giveKnight(ServerCommandSource src, ServerPlayerEntity target) {
+        DarkenerData data = DarkenerData.get(src.getServer());
+        Profile pr = data.profile(target.getUuid());
+        pr.enabled = false; // the Knight is separate from Darkeners
+        pr.plantner = false;
+        if (pr.transformed || pr.holding) Manager.cancel(data, target, pr);
+        pr.knight = true;
+        data.markDirty();
+        target.sendMessage(Text.literal("You are the Roaring Knight."), false);
+        return reply(src, target.getName().getString() + " is now the Roaring Knight.");
+    }
+
+    private static int removeKnight(ServerCommandSource src, ServerPlayerEntity target) {
+        DarkenerData data = DarkenerData.get(src.getServer());
+        Profile pr = data.profile(target.getUuid());
+        pr.knight = false;
+        if (pr.fly) { pr.fly = false; Knight.setFlight(target, false); }
+        data.markDirty();
+        return reply(src, target.getName().getString() + " is no longer the Roaring Knight.");
+    }
+
+    /** mode 0 = close, 1 = open, 2 = remove the nearest Dark Fountain (within 24 blocks). */
+    private static int setFountain(ServerCommandSource src, int mode) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayerEntity p = src.getPlayerOrThrow();
+        DarkenerData data = DarkenerData.get(src.getServer());
+        int best = -1;
+        double bestDist = 24 * 24;
+        for (int i = 0; i < data.fountains.size(); i++) {
+            var f = data.fountains.get(i);
+            if (f.dim() != p.getWorld().getRegistryKey()) continue;
+            double dd = f.pos().squaredDistanceTo(p.getPos());
+            if (dd <= bestDist) { bestDist = dd; best = i; }
+        }
+        if (best < 0) return reply(src, "No Dark Fountain within 24 blocks.");
+        var f = data.fountains.get(best);
+        if (mode == 2) data.fountains.remove(best);
+        else data.fountains.set(best, new DarkenerData.Fountain(f.dim(), f.pos(), mode == 1));
+        data.markDirty();
+        return reply(src, mode == 2 ? "Fountain removed." : mode == 1 ? "Fountain opened." : "Fountain closed.");
+    }
+
     private static int reply(ServerCommandSource src, String msg) {
         src.sendFeedback(() -> Text.literal(msg), false);
         return 1;
@@ -260,6 +375,7 @@ public class DarkenerMod implements ModInitializer {
         DarkenerData data = DarkenerData.get(src.getServer());
         if (denied(src, data, target)) return 0;
         Profile pr = data.profile(target.getUuid());
+        if (pr.knight) { src.sendError(Text.literal("The Roaring Knight cannot be a Darkener.")); return 0; }
         pr.enabled = true;
         pr.plantner = false;
         data.markDirty();
@@ -272,6 +388,7 @@ public class DarkenerMod implements ModInitializer {
         DarkenerData data = DarkenerData.get(src.getServer());
         if (denied(src, data, target)) return 0;
         Profile pr = data.profile(target.getUuid());
+        if (pr.knight) { src.sendError(Text.literal("The Roaring Knight cannot be a Plantner.")); return 0; }
         pr.enabled = true;
         pr.plantner = true;
         if (!ItemIndex.isPlant(pr.item)) { pr.item = "minecraft:poppy"; pr.snapshot = null; }

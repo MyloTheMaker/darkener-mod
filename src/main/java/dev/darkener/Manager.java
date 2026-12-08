@@ -73,7 +73,8 @@ public final class Manager {
         if (e instanceof ItemEntity || e instanceof Inventory || e instanceof InventoryOwner) NEW_ENTS.add(e);
     }
     public static void untrackBlockEntity(BlockEntity be) { BLOCK_ENTITIES.remove(be); }
-    public static void forget(UUID player) { LAST_HELD.remove(player); WAS_OVERWORLD.remove(player); }
+    public static void forget(UUID player) {
+        Knight.forget(player); LAST_HELD.remove(player); WAS_OVERWORLD.remove(player); }
 
     private static boolean inOverworld(Entity e) {
         return e.getWorld().getRegistryKey() == World.OVERWORLD;
@@ -93,13 +94,14 @@ public final class Manager {
             if (pr != null) {
                 if ((pr.transformed || pr.holding) && !pr.enabled) {
                     cancel(data, p, pr);
-                } else if (pr.enabled && !pr.transformed && !pr.holding && data.gateOpen && overworld && !menuOpen) {
+                } else if (pr.enabled && !pr.transformed && !pr.holding && data.gate() && overworld && !menuOpen) {
                     transform(data, p, pr);
                 }
             }
             boolean transformed = pr != null && pr.transformed;
             if (pr != null && pr.enabled && pr.plantner) plantTick(p, pr, data, overworld);
             if (pr != null && pr.holding && pr.enabled) freeze(server, p, pr);
+            if (pr != null && pr.knight) Knight.tick(p, pr);
 
             // A player arriving back in the Overworld collects Darkener items lying nearby.
             if (was != null && !was && overworld && !transformed) giveNearby(data, p);
@@ -108,6 +110,13 @@ public final class Manager {
                 p.fallDistance = 0;
                 if (!menuOpen && !p.isSpectator()) p.changeGameMode(GameMode.SPECTATOR);
                 follow(server, p, pr);
+            }
+        }
+        if (server.getTicks() % 10 == 0) {
+            for (DarkenerData.Fountain f : data.fountains) {
+                ServerWorld fw = server.getWorld(f.dim());
+                if (!f.open() || fw == null || !fw.isChunkLoaded(BlockPos.ofFloored(f.pos()))) continue;
+                fw.spawnParticles(ParticleTypes.PORTAL, f.pos().x, f.pos().y + 1.0, f.pos().z, 12, 0.4, 1.2, 0.4, 0.4);
             }
         }
         if (server.getTicks() % SCAN_INTERVAL == 0) scan(server, data);
@@ -337,7 +346,7 @@ public final class Manager {
             if (!pr.transformed || pr.token == null) continue;
             ServerPlayerEntity d = server.getPlayerManager().getPlayer(e.getKey());
             if (d == null) continue; // offline: item stays wherever it is
-            if (!data.gateOpen && !pr.manual) { // the gate is closed: nobody is forced into item form
+            if (!data.gate() && !pr.manual) { // the gate is closed: nobody is forced into item form
                 restore(data, d, pr, d.getServerWorld(), d.getPos());
                 continue;
             }
@@ -713,6 +722,7 @@ public final class Manager {
     }
 
     public static String describe(MinecraftServer server, Profile pr) {
+        if (pr.knight) return "Roaring Knight" + (pr.fly ? " (levitating)" : "");
         String kind = pr.plantner ? "Plantner: " : "";
         if (!pr.transformed && !pr.holding) return kind + (pr.enabled ? "not transformed" : "not a Darkener");
         if (pr.holding) return "holding their own item";

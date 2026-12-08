@@ -1,6 +1,8 @@
 package dev.darkener;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -22,6 +24,8 @@ import net.minecraft.world.World;
 
 /** Saved per-world Darkener data. */
 public class DarkenerData extends PersistentState {
+    public record Fountain(RegistryKey<World> dim, Vec3d pos, boolean open) {}
+
     public enum Kind { PLAYER, PLAYER_ENDER, ITEM, ENTITY, BLOCK }
 
     public record Loc(Kind kind, RegistryKey<World> dim, Vec3d pos, UUID ref) {}
@@ -36,6 +40,8 @@ public class DarkenerData extends PersistentState {
         public boolean holding;  // currently holding their own item in Survival to edit it
         public boolean glow = true;
         public boolean plantner; // living plant instead of a Darkener object
+        public boolean knight;   // Roaring Knight role (operator-granted)
+        public boolean fly;      // knight levitation
         public boolean planted;  // a Plantner whose item was planted / potted as a block
         public Vec3d holdPos;    // where a holding Darkener is frozen (not saved)
         public RegistryKey<World> holdDim;
@@ -51,6 +57,8 @@ public class DarkenerData extends PersistentState {
     public int range = 16;
     public boolean selfService = true;
     public int lightLimit = 10;                   // minutes a Plantner can stay in dark worlds (0 = unlimited)
+    public boolean fountainMode;                  // true: the gate is open while any Dark Fountain is open
+    public final List<Fountain> fountains = new ArrayList<>();
     public boolean gateOpen = true;               // when closed, Darkeners are not forced into item form
     public final Set<String> banned = new TreeSet<>(); // items that cannot be chosen
 
@@ -59,6 +67,13 @@ public class DarkenerData extends PersistentState {
 
     public static DarkenerData get(MinecraftServer server) {
         return server.getOverworld().getPersistentStateManager().getOrCreate(TYPE, "darkener");
+    }
+
+    /** Whether Darkeners are currently forced into item form. */
+    public boolean gate() {
+        if (!fountainMode) return gateOpen;
+        for (Fountain f : fountains) if (f.open()) return true;
+        return false;
     }
 
     public Profile profile(UUID id) {
@@ -70,6 +85,18 @@ public class DarkenerData extends PersistentState {
         nbt.putInt("range", range);
         nbt.putBoolean("selfService", selfService);
         nbt.putBoolean("gateOpen", gateOpen);
+        nbt.putBoolean("fountainMode", fountainMode);
+        NbtList fl = new NbtList();
+        for (Fountain f : fountains) {
+            NbtCompound fc = new NbtCompound();
+            fc.putString("dim", f.dim().getValue().toString());
+            fc.putDouble("x", f.pos().x);
+            fc.putDouble("y", f.pos().y);
+            fc.putDouble("z", f.pos().z);
+            fc.putBoolean("open", f.open());
+            fl.add(fc);
+        }
+        nbt.put("fountains", fl);
         nbt.putInt("lightLimit", lightLimit);
         NbtList bl = new NbtList();
         for (String b : banned) bl.add(NbtString.of(b));
@@ -87,6 +114,8 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("plantner", p.plantner);
             c.putBoolean("wilted", p.wilted);
             c.putBoolean("planted", p.planted);
+            c.putBoolean("knight", p.knight);
+            c.putBoolean("fly", p.fly);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -113,6 +142,15 @@ public class DarkenerData extends PersistentState {
         if (nbt.contains("range")) d.range = Math.max(1, nbt.getInt("range"));
         if (nbt.contains("selfService")) d.selfService = nbt.getBoolean("selfService");
         if (nbt.contains("lightLimit")) d.lightLimit = Math.max(0, nbt.getInt("lightLimit"));
+        d.fountainMode = nbt.getBoolean("fountainMode");
+        NbtList fl = nbt.getList("fountains", NbtElement.COMPOUND_TYPE);
+        for (int i = 0; i < fl.size(); i++) {
+            NbtCompound fc = fl.getCompound(i);
+            Identifier dim = Identifier.tryParse(fc.getString("dim"));
+            if (dim == null) continue;
+            d.fountains.add(new Fountain(RegistryKey.of(RegistryKeys.WORLD, dim),
+                new Vec3d(fc.getDouble("x"), fc.getDouble("y"), fc.getDouble("z")), fc.getBoolean("open")));
+        }
         if (nbt.contains("gateOpen")) d.gateOpen = nbt.getBoolean("gateOpen");
         NbtList bl = nbt.getList("banned", NbtElement.STRING_TYPE);
         for (int i = 0; i < bl.size(); i++) d.banned.add(bl.getString(i));
@@ -130,6 +168,8 @@ public class DarkenerData extends PersistentState {
                 p.plantner = c.getBoolean("plantner");
                 p.wilted = c.getBoolean("wilted");
                 p.planted = c.getBoolean("planted");
+                p.knight = c.getBoolean("knight");
+                p.fly = c.getBoolean("fly");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {
