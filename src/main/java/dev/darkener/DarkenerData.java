@@ -28,6 +28,9 @@ public class DarkenerData extends PersistentState {
         public String item = "minecraft:player_head";
         public UUID token;
         public Loc loc;
+        public boolean manual;   // locked item form: stays an item even in dark worlds
+        public boolean holding;  // currently holding their own item in Survival to edit it
+        public boolean glow = true;
         public ItemStack snapshot; // last seen state of the item (book text, enchants, contents...)
         public int missing; // ticks the item has not been found (not saved)
     }
@@ -57,6 +60,9 @@ public class DarkenerData extends PersistentState {
             NbtCompound c = new NbtCompound();
             c.putBoolean("enabled", p.enabled);
             c.putBoolean("transformed", p.transformed);
+            c.putBoolean("manual", p.manual);
+            c.putBoolean("holding", p.holding);
+            c.putBoolean("glow", p.glow);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -89,6 +95,9 @@ public class DarkenerData extends PersistentState {
                 Profile p = new Profile();
                 p.enabled = c.getBoolean("enabled");
                 p.transformed = c.getBoolean("transformed");
+                p.manual = c.getBoolean("manual");
+                p.holding = c.getBoolean("holding");
+                p.glow = !c.contains("glow") || c.getBoolean("glow");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {

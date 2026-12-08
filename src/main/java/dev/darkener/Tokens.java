@@ -19,6 +19,13 @@ import net.minecraft.util.Identifier;
 /** Creates and reads the unique "Darkener item" stacks. */
 public final class Tokens {
     public static final String KEY = "darkener_token";
+    public static final String HOLD = "darkener_hold";
+
+    public static boolean isHeld(ItemStack s) {
+        if (s == null || s.isEmpty()) return false;
+        NbtComponent c = s.get(DataComponentTypes.CUSTOM_DATA);
+        return c != null && c.contains(HOLD);
+    }
 
     private Tokens() {}
 
@@ -82,7 +89,9 @@ public final class Tokens {
         st.setCount(1);
         NbtComponent existing = st.get(DataComponentTypes.CUSTOM_DATA);
         NbtCompound n = existing == null ? new NbtCompound() : existing.copyNbt();
-        n.putString(KEY, token.toString());
+        n.remove(KEY);
+        n.remove(HOLD);
+        if (token != null) n.putString(KEY, token.toString()); else n.putBoolean(HOLD, true);
         n.putString("darkener_owner", owner.getUuidAsString());
         st.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(n));
         st.set(DataComponentTypes.CUSTOM_NAME, Text.empty()

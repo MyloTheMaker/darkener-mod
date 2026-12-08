@@ -23,6 +23,7 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.entity.InventoryOwner;
 import net.minecraft.item.ItemStack;
+import net.minecraft.particle.ParticleTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.tag.BlockTags;
@@ -30,6 +31,8 @@ import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -71,9 +74,9 @@ public final class Manager {
             boolean menuOpen = p.currentScreenHandler instanceof MenuHandler;
 
             if (pr != null) {
-                if (pr.transformed && !pr.enabled) {
+                if ((pr.transformed || pr.holding) && !pr.enabled) {
                     cancel(data, p, pr);
-                } else if (pr.enabled && !pr.transformed && overworld && !menuOpen) {
+                } else if (pr.enabled && !pr.transformed && !pr.holding && overworld && !menuOpen) {
                     transform(data, p, pr);
                 }
             }
@@ -102,6 +105,7 @@ public final class Manager {
         pr.loc = new Loc(Kind.ITEM, w.getRegistryKey(), p.getPos(), null);
         p.changeGameMode(GameMode.SPECTATOR);
         p.sendMessage(Text.literal("You are now an object in the light world."), true);
+        fx(w, p.getPos());
         data.markDirty();
     }
 
@@ -112,7 +116,7 @@ public final class Manager {
         e.setPickupDelay(0);
         e.setNeverDespawn();
         e.setInvulnerable(true);
-        e.setGlowing(true);
+        e.setGlowing(pr.glow);
         e.setCustomName(stack.getName());
         e.setCustomNameVisible(true);
         w.spawnEntity(e);
@@ -121,6 +125,9 @@ public final class Manager {
 
     /** The Darkener player stops being a Darkener while transformed. */
     public static void cancel(DarkenerData data, ServerPlayerEntity p, Profile pr) {
+        clearHeld(p);
+        pr.holding = false;
+        pr.manual = false;
         pr.transformed = false;
         pr.token = null;
         pr.loc = null;
@@ -159,6 +166,7 @@ public final class Manager {
         d.teleport(w, safe.x, safe.y, safe.z, d.getYaw(), d.getPitch());
         d.changeGameMode(GameMode.SURVIVAL);
         d.sendMessage(Text.literal("You have returned in the dark world."), true);
+        fx(w, safe);
         if (pr.token != null) LAST_HELD.values().removeIf(t -> t.equals(pr.token));
         pr.transformed = false;
         pr.token = null; // the item left behind is an orphan and is purged by the next scan
@@ -240,7 +248,7 @@ public final class Manager {
                     pr.item = Registries.ITEM.getId(seen.getItem()).toString();
                     data.markDirty();
                 }
-                if (loc.dim() != World.OVERWORLD) {
+                if (loc.dim() != World.OVERWORLD && !pr.manual) {
                     ServerWorld w = server.getWorld(loc.dim());
                     if (w != null) restore(data, d, pr, w, loc.pos());
                 }
@@ -249,7 +257,7 @@ public final class Manager {
             // Dark worlds swap inventories: the carrier's head vanishes when they leave the Overworld.
             ServerPlayerEntity carrier = null;
             for (ServerPlayerEntity c : server.getPlayerManager().getPlayerList()) {
-                if (pr.token.equals(LAST_HELD.get(c.getUuid())) && !inOverworld(c)) { carrier = c; break; }
+                if (!pr.manual && pr.token.equals(LAST_HELD.get(c.getUuid())) && !inOverworld(c)) { carrier = c; break; }
             }
             if (carrier != null) {
                 restore(data, d, pr, carrier.getServerWorld(), carrier.getPos());
@@ -376,6 +384,94 @@ public final class Manager {
         }
     }
 
+    // --------------------------------------------------- item form / hold
+
+    private static void fx(ServerWorld w, Vec3d pos) {
+        w.spawnParticles(ParticleTypes.SOUL, pos.x, pos.y + 0.5, pos.z, 15, 0.3, 0.4, 0.3, 0.02);
+        w.playSound(null, pos.x, pos.y, pos.z, SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.5f, 1.2f);
+    }
+
+    /** /darkener itemform: enter (or leave) a locked item form that works in any dimension. */
+    public static String itemForm(DarkenerData data, ServerPlayerEntity p) {
+        Profile pr = data.profile(p.getUuid());
+        if (!pr.enabled) return "You are not a Darkener.";
+        if (pr.holding) return "Put your item down first with /darkener itemhold.";
+        if (!pr.transformed) {
+            pr.manual = true;
+            transform(data, p, pr);
+            return "You are now in item form. It stays locked until you use /darkener itemform again.";
+        }
+        if (!pr.manual) {
+            pr.manual = true;
+            data.markDirty();
+            return "Item form locked: you stay an object even in dark worlds. Use /darkener itemform again to release.";
+        }
+        pr.manual = false;
+        data.markDirty();
+        if (inOverworld(p)) return "Item form unlocked. (In the Overworld you are always an object.)";
+        ServerWorld w = p.getServerWorld();
+        restore(data, p, pr, w, p.getPos());
+        return "You left item form.";
+    }
+
+    /** /darkener itemhold: hold your own item in Survival so you can edit it, then use it again to turn back. */
+    public static String itemHold(DarkenerData data, ServerPlayerEntity p) {
+        Profile pr = data.profile(p.getUuid());
+        if (!pr.enabled) return "You are not a Darkener.";
+        if (pr.holding) {
+            ItemStack found = null;
+            PlayerInventory inv = p.getInventory();
+            for (int i = 0; i < inv.size(); i++) {
+                ItemStack st = inv.getStack(i);
+                if (Tokens.isHeld(st)) { found = st.copy(); inv.setStack(i, ItemStack.EMPTY); break; }
+            }
+            if (found != null) {
+                pr.snapshot = found;
+                pr.item = Registries.ITEM.getId(found.getItem()).toString();
+            }
+            clearHeld(p);
+            pr.holding = false;
+            if (!inOverworld(p)) pr.manual = true; // otherwise the dark world would restore you at once
+            transform(data, p, pr);
+            return found != null ? "Your item was updated and you are an object again." : "You are an object again (your held item was not found; the previous version was kept).";
+        }
+        if (!pr.transformed) return "You must be in item form to use this.";
+        ServerWorld w = p.getServerWorld();
+        Vec3d safe = safeSpot(w, p.getPos());
+        pr.holding = true;
+        pr.transformed = false;
+        pr.token = null; // the live item becomes an orphan and is purged
+        pr.loc = null;
+        pr.missing = 0;
+        heavyScans = 3;
+        p.teleport(w, safe.x, safe.y, safe.z, p.getYaw(), p.getPitch());
+        p.changeGameMode(GameMode.SURVIVAL);
+        p.getInventory().offerOrDrop(Tokens.make(p, pr.item, null, pr.snapshot));
+        fx(w, safe);
+        data.markDirty();
+        return "You are holding your item. Edit it, then use /darkener itemhold again to turn back into it.";
+    }
+
+    /** Removes held (editable) Darkener items from a player's inventory. */
+    public static void clearHeld(ServerPlayerEntity p) {
+        PlayerInventory inv = p.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            if (Tokens.isHeld(inv.getStack(i))) inv.setStack(i, ItemStack.EMPTY);
+        }
+    }
+
+    /** Admin: drop a Darkener's item at the admin's feet (rescue / recall). */
+    public static String fetch(DarkenerData data, ServerPlayerEntity target, ServerPlayerEntity admin) {
+        Profile pr = data.profile(target.getUuid());
+        if (!pr.transformed) return target.getName().getString() + " is not in item form.";
+        pr.token = UUID.randomUUID();
+        pr.missing = 0;
+        heavyScans = 3;
+        spawnItem(admin.getServerWorld(), admin.getPos(), target, pr);
+        data.markDirty();
+        return "Dropped " + target.getName().getString() + "'s item at your feet.";
+    }
+
     public static Vec3d safeSpot(ServerWorld w, Vec3d p) {
         int top = w.getTopY();
         for (int dy = 0; dy <= 16; dy++) {
@@ -394,6 +490,7 @@ public final class Manager {
     }
 
     public static String describe(MinecraftServer server, Profile pr) {
+        if (pr.holding) return "holding their own item";
         if (!pr.transformed) return pr.enabled ? "Darkener (not transformed)" : "not a Darkener";
         Loc l = pr.loc;
         if (l == null) return "transformed, location unknown";
@@ -404,7 +501,7 @@ public final class Manager {
             case ENTITY -> "held by an entity or in an entity's storage";
             case BLOCK -> "in a container";
         };
-        return where + " at " + (int) l.pos().x + " " + (int) l.pos().y + " " + (int) l.pos().z + " in " + l.dim().getValue();
+        return (pr.manual ? "[locked] " : "") + where + " at " + (int) l.pos().x + " " + (int) l.pos().y + " " + (int) l.pos().z + " in " + l.dim().getValue();
     }
 
     private static String name(MinecraftServer server, UUID id) {

@@ -65,6 +65,32 @@ public class DarkenerMod implements ModInitializer {
                         setItem(p, id.toString());
                         return 1;
                     })))
+            .then(CommandManager.literal("itemform")
+                .executes(c -> reply(c.getSource(), Manager.itemForm(DarkenerData.get(c.getSource().getServer()), c.getSource().getPlayerOrThrow())))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .executes(c -> reply(c.getSource(), Manager.itemForm(DarkenerData.get(c.getSource().getServer()), EntityArgumentType.getPlayer(c, "player"))))))
+            .then(CommandManager.literal("itemhold")
+                .executes(c -> reply(c.getSource(), Manager.itemHold(DarkenerData.get(c.getSource().getServer()), c.getSource().getPlayerOrThrow())))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .executes(c -> reply(c.getSource(), Manager.itemHold(DarkenerData.get(c.getSource().getServer()), EntityArgumentType.getPlayer(c, "player"))))))
+            .then(CommandManager.literal("glow")
+                .then(CommandManager.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                    .executes(c -> {
+                        ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        Profile pr = data.profile(p.getUuid());
+                        pr.glow = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                        Manager.refreshItem(data, p, pr);
+                        data.markDirty();
+                        return reply(c.getSource(), "Your item will " + (pr.glow ? "" : "not ") + "glow.");
+                    })))
+            .then(CommandManager.literal("fetch")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .executes(c -> reply(c.getSource(), Manager.fetch(DarkenerData.get(c.getSource().getServer()),
+                        EntityArgumentType.getPlayer(c, "player"), c.getSource().getPlayerOrThrow())))))
             .then(CommandManager.literal("where")
                 .executes(c -> {
                     ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
@@ -118,6 +144,11 @@ public class DarkenerMod implements ModInitializer {
                         c.getSource().sendFeedback(() -> Text.literal("Darkener pickup range set to " + n + " blocks."), false);
                         return n;
                     }))));
+    }
+
+    private static int reply(ServerCommandSource src, String msg) {
+        src.sendFeedback(() -> Text.literal(msg), false);
+        return 1;
     }
 
     private static boolean denied(ServerCommandSource src, DarkenerData data, ServerPlayerEntity target) {
