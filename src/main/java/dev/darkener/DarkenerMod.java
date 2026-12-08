@@ -56,13 +56,6 @@ public class DarkenerMod implements ModInitializer {
                         data.markDirty();
                         return reply(c.getSource(), m == 0 ? "Plantners can stay in dark worlds indefinitely." : "Plantners wilt after " + m + " minutes in dark worlds.");
                     })))
-            .then(CommandManager.literal("world")
-                .requires(x -> x.hasPermissionLevel(2))
-                .executes(c -> Worlds.enter(c.getSource(), c.getSource().getPlayerOrThrow(), null))
-                .then(CommandManager.argument("biome", com.mojang.brigadier.arguments.StringArgumentType.word())
-                    .suggests((c, b) -> net.minecraft.command.CommandSource.suggestMatching(Worlds.NAMES, b))
-                    .executes(c -> Worlds.enter(c.getSource(), c.getSource().getPlayerOrThrow(),
-                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "biome")))))
             .then(CommandManager.literal("fountain")
                 .requires(x -> x.hasPermissionLevel(2))
                 .then(CommandManager.literal("create").executes(c -> {

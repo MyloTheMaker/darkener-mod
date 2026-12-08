@@ -1,0 +1,40 @@
+{
+ "has_precipitation": false,
+ "temperature": 0.7,
+ "downfall": 0.4,
+ "effects": {
+  "sky_color": 2760720,
+  "fog_color": 4864544,
+  "water_color": 9071162,
+  "water_fog_color": 3155220,
+  "grass_color": 11045464,
+  "foliage_color": 12623984
+ },
+ "carvers": {},
+ "features": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   "minecraft:patch_dead_bush"
+  ],
+  []
+ ],
+ "spawners": {
+  "monster": [],
+  "creature": [],
+  "ambient": [],
+  "axolotls": [],
+  "underground_water_creature": [],
+  "water_creature": [],
+  "water_ambient": [],
+  "misc": []
+ },
+ "spawn_costs": {}
+}

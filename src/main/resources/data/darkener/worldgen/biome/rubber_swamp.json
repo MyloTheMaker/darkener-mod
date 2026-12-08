@@ -1,0 +1,41 @@
+{
+ "has_precipitation": false,
+ "temperature": 0.7,
+ "downfall": 0.4,
+ "effects": {
+  "sky_color": 662026,
+  "fog_color": 1323028,
+  "water_color": 3832378,
+  "water_fog_color": 1321492,
+  "grass_color": 3836458,
+  "foliage_color": 2779680
+ },
+ "carvers": {},
+ "features": [
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   "minecraft:brown_mushroom_normal",
+   "minecraft:red_mushroom_normal"
+  ],
+  []
+ ],
+ "spawners": {
+  "monster": [],
+  "creature": [],
+  "ambient": [],
+  "axolotls": [],
+  "underground_water_creature": [],
+  "water_creature": [],
+  "water_ambient": [],
+  "misc": []
+ },
+ "spawn_costs": {}
+}

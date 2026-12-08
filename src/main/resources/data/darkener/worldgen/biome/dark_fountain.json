@@ -8,13 +8,7 @@
   "water_color": 1706547,
   "water_fog_color": 590609,
   "grass_color": 1773358,
-  "foliage_color": 2363968,
-  "particle": {
-   "options": {
-    "type": "minecraft:white_ash"
-   },
-   "probability": 0.004
-  }
+  "foliage_color": 2363968
  },
  "carvers": {},
  "features": [
@@ -33,20 +27,7 @@
   []
  ],
  "spawners": {
-  "monster": [
-   {
-    "type": "minecraft:skeleton",
-    "weight": 40,
-    "minCount": 1,
-    "maxCount": 2
-   },
-   {
-    "type": "minecraft:enderman",
-    "weight": 20,
-    "minCount": 1,
-    "maxCount": 2
-   }
-  ],
+  "monster": [],
   "creature": [],
   "ambient": [],
   "axolotls": [],
