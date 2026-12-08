@@ -36,6 +36,8 @@ public class DarkenerData extends PersistentState {
         public boolean holding;  // currently holding their own item in Survival to edit it
         public boolean glow = true;
         public boolean plantner; // living plant instead of a Darkener object
+        public boolean planted;  // a Plantner whose item was planted / potted as a block
+        public long cooldown;    // anti-spam for itemform/itemhold (not saved)
         public boolean wilted;   // the plant was destroyed while an item: weakened on return
         public int darkTicks;    // time spent away from the light (not saved)
         public boolean view;     // spectate through the carrier's eyes while carried
@@ -82,6 +84,7 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("view", p.view);
             c.putBoolean("plantner", p.plantner);
             c.putBoolean("wilted", p.wilted);
+            c.putBoolean("planted", p.planted);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -124,6 +127,7 @@ public class DarkenerData extends PersistentState {
                 p.view = c.getBoolean("view");
                 p.plantner = c.getBoolean("plantner");
                 p.wilted = c.getBoolean("wilted");
+                p.planted = c.getBoolean("planted");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {

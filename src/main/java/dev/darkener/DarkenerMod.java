@@ -210,6 +210,14 @@ public class DarkenerMod implements ModInitializer {
                         c.getSource().sendFeedback(() -> Text.literal("Players " + (v ? "can" : "cannot") + " use /darkner become and revert on themselves."), false);
                         return 1;
                     })))
+            .then(CommandManager.literal("reset")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .executes(c -> {
+                        ServerPlayerEntity t = EntityArgumentType.getPlayer(c, "player");
+                        Manager.reset(DarkenerData.get(c.getSource().getServer()), t);
+                        return reply(c.getSource(), "Cleared all Darkener data for " + t.getName().getString() + ".");
+                    })))
             .then(CommandManager.literal("recover")
                 .requires(s -> s.hasPermissionLevel(2))
                 .executes(c -> {

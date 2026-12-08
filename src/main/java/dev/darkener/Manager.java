@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.FlowerPotBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -23,6 +25,9 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.decoration.ItemFrameEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.inventory.Inventory;
+import net.minecraft.inventory.RecipeInputInventory;
+import net.minecraft.inventory.SimpleInventory;
+import net.minecraft.item.BlockItem;
 import net.minecraft.entity.InventoryOwner;
 import net.minecraft.item.ItemStack;
 import net.minecraft.particle.ParticleTypes;
@@ -30,6 +35,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.FluidTags;
+import net.minecraft.screen.slot.Slot;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -50,7 +56,7 @@ public final class Manager {
     /** Loaded block entities (chests, barrels, hoppers, shulkers...) that may hold the item. */
     private static final Set<BlockEntity> BLOCK_ENTITIES = Collections.newSetFromMap(new IdentityHashMap<>());
     /** Token each player was holding the last time we saw them in the Overworld (inventory-swap handoff). */
-    private static final Map<UUID, UUID> LAST_HELD = new HashMap<>();
+    private static final Map<UUID, Set<UUID>> LAST_HELD = new HashMap<>();
     private static final Map<UUID, Boolean> WAS_OVERWORLD = new HashMap<>();
     private static final Map<UUID, ItemStack> SNAP = new HashMap<>();
     private static int heavyScans = 0;
@@ -131,6 +137,7 @@ public final class Manager {
     }
 
     private static void spawnItem(ServerWorld w, Vec3d pos, ServerPlayerEntity owner, Profile pr) {
+        pr.planted = false;
         ItemStack stack = Tokens.make(owner, pr.item, pr.token, pr.snapshot);
         ItemEntity e = new ItemEntity(w, pos.x, pos.y, pos.z, stack);
         e.setVelocity(Vec3d.ZERO);
@@ -149,6 +156,7 @@ public final class Manager {
         clearHeld(p);
         pr.holding = false;
         pr.manual = false;
+        pr.planted = false;
         pr.transformed = false;
         pr.token = null;
         pr.loc = null;
@@ -194,8 +202,9 @@ public final class Manager {
             d.sendMessage(Text.literal("Your plant was damaged. You feel wilted."), false);
         }
         fx(w, safe);
-        if (pr.token != null) LAST_HELD.values().removeIf(t -> t.equals(pr.token));
+        if (pr.token != null) LAST_HELD.values().forEach(set -> set.remove(pr.token));
         pr.transformed = false;
+        pr.planted = false;
         pr.token = null; // the item left behind is an orphan and is purged by the next scan
         pr.loc = null;
         pr.missing = 0;
@@ -240,11 +249,19 @@ public final class Manager {
         // Players: inventory, offhand, armor and ender chest. Cheap, so always done (also purges stale items).
         for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
             Loc loc = new Loc(Kind.PLAYER, p.getWorld().getRegistryKey(), p.getPos(), p.getUuid());
-            UUID held = scanInventory(p.getInventory(), loc, found, active);
+            Set<UUID> held = new HashSet<>();
+            scanInventory(p.getInventory(), loc, found, active, held);
             Loc enderLoc = new Loc(Kind.PLAYER_ENDER, p.getWorld().getRegistryKey(), p.getPos(), p.getUuid());
-            scanInventory(p.getEnderChestInventory(), enderLoc, found, active);
+            scanInventory(p.getEnderChestInventory(), enderLoc, found, active, null);
+            // Items on the cursor or in crafting / anvil / enchanting slots are not in the inventory proper.
+            noteOnly(p.currentScreenHandler.getCursorStack(), loc, found, active, held);
+            for (Slot sl : p.currentScreenHandler.slots) {
+                if (sl.inventory instanceof SimpleInventory || sl.inventory instanceof RecipeInputInventory) {
+                    noteOnly(sl.getStack(), loc, found, active, held);
+                }
+            }
             if (inOverworld(p)) {
-                if (held != null) LAST_HELD.put(p.getUuid(), held); else LAST_HELD.remove(p.getUuid());
+                if (!held.isEmpty()) LAST_HELD.put(p.getUuid(), held); else LAST_HELD.remove(p.getUuid());
             }
         }
 
@@ -269,6 +286,7 @@ public final class Manager {
                 restore(data, d, pr, d.getServerWorld(), d.getPos());
                 continue;
             }
+            if (pr.planted) { handlePlanted(server, data, d, pr); continue; }
             Loc loc = found.get(pr.token);
             if (loc != null) {
                 Loc prev = pr.loc;
@@ -290,12 +308,13 @@ public final class Manager {
             // Dark worlds swap inventories: the carrier's head vanishes when they leave the Overworld.
             ServerPlayerEntity carrier = null;
             for (ServerPlayerEntity c : server.getPlayerManager().getPlayerList()) {
-                if (!pr.manual && pr.token.equals(LAST_HELD.get(c.getUuid())) && !inOverworld(c)) { carrier = c; break; }
+                if (!pr.manual && LAST_HELD.getOrDefault(c.getUuid(), Set.of()).contains(pr.token) && !inOverworld(c)) { carrier = c; break; }
             }
             if (carrier != null) {
                 restore(data, d, pr, carrier.getServerWorld(), carrier.getPos());
                 continue;
             }
+            if (pr.plantner && pr.loc != null && tryPlant(server, pr)) { pr.missing = 0; data.markDirty(); continue; }
             if (pr.loc != null && unreachable(server, pr.loc)) { pr.missing = 0; continue; }
             pr.missing += SCAN_INTERVAL;
             if (pr.missing >= RECREATE_AFTER) {
@@ -324,6 +343,56 @@ public final class Manager {
             d.sendMessage(Text.literal("You were put down."), true);
             if (d.getCameraEntity() != d) d.setCameraEntity(d);
         }
+    }
+
+    private static Block plantBlock(Profile pr) {
+        return Tokens.resolve(pr.item) instanceof BlockItem bi ? bi.getBlock() : null;
+    }
+
+    private static boolean isPlantAt(ServerWorld w, BlockPos pos, Block target) {
+        BlockState s = w.getBlockState(pos);
+        return s.isOf(target) || (s.getBlock() instanceof FlowerPotBlock fp && fp.getContent() == target);
+    }
+
+    /** The item vanished: if it was planted or potted next to where it was last seen, the Plantner is now that plant. */
+    private static boolean tryPlant(MinecraftServer server, Profile pr) {
+        Block target = plantBlock(pr);
+        if (target == null) return false;
+        ServerWorld w = server.getWorld(pr.loc.dim());
+        BlockPos center = BlockPos.ofFloored(pr.loc.pos());
+        if (w == null || !w.isChunkLoaded(center)) return false;
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.iterate(center.add(-6, -6, -6), center.add(6, 6, 6))) {
+            if (!isPlantAt(w, p, target)) continue;
+            double dist = p.getSquaredDistance(center);
+            if (dist < bestDist) { bestDist = dist; best = p.toImmutable(); }
+        }
+        if (best == null) return false;
+        pr.planted = true;
+        pr.loc = new Loc(Kind.BLOCK, pr.loc.dim(), Vec3d.ofCenter(best), null);
+        return true;
+    }
+
+    /** A planted/potted Plantner stays rooted; if the plant is removed they are uprooted as an item again. */
+    private static void handlePlanted(MinecraftServer server, DarkenerData data, ServerPlayerEntity d, Profile pr) {
+        Loc l = pr.loc;
+        Block target = plantBlock(pr);
+        ServerWorld w = l == null ? null : server.getWorld(l.dim());
+        if (l == null || target == null || w == null) { pr.planted = false; return; }
+        BlockPos pos = BlockPos.ofFloored(l.pos());
+        if (!w.isChunkLoaded(pos)) return; // wait until it loads
+        pr.missing = 0;
+        if (isPlantAt(w, pos, target)) {
+            if (l.dim() != World.OVERWORLD && !pr.manual) restore(data, d, pr, w, l.pos());
+            return;
+        }
+        // The plant is gone: broken or burned plants hurt; a sapling that grew up is not a wound.
+        if (w.getBlockState(pos).isAir() || w.getBlockState(pos).getFluidState().isEmpty() == false) pr.wilted = true;
+        pr.token = UUID.randomUUID();
+        spawnItem(w, l.pos(), d, pr);
+        d.sendMessage(Text.literal("You were uprooted."), true);
+        data.markDirty();
     }
 
     /** True if the item may just be somewhere we cannot currently look (offline player, unloaded chunk). */
@@ -380,13 +449,21 @@ public final class Manager {
         }
     }
 
+    private static void noteOnly(ItemStack st, Loc loc, Map<UUID, Loc> found, Set<UUID> active, Set<UUID> heldOut) {
+        UUID t = firstToken(st);
+        if (t != null && active.contains(t)) {
+            hit(found, t, loc, st);
+            if (heldOut != null) heldOut.add(t);
+        }
+    }
+
     private static UUID firstToken(ItemStack s) {
         UUID t = Tokens.read(s);
         return t != null ? t : Tokens.readNested(s);
     }
 
     /** Scans an inventory, records active tokens, deletes stale direct copies. Returns an active token held (or null). */
-    private static UUID scanInventory(Inventory inv, Loc loc, Map<UUID, Loc> found, Set<UUID> active) {
+    private static UUID scanInventory(Inventory inv, Loc loc, Map<UUID, Loc> found, Set<UUID> active, Set<UUID> heldOut) {
         UUID heldActive = null;
         for (int i = 0; i < inv.size(); i++) {
             ItemStack st = inv.getStack(i);
@@ -398,6 +475,7 @@ public final class Manager {
             if (active.contains(t)) {
                 hit(found, t, loc, st);
                 if (heldActive == null) heldActive = t;
+                if (heldOut != null) heldOut.add(t);
             } else if (direct) {
                 inv.setStack(i, ItemStack.EMPTY);
             }
@@ -443,10 +521,30 @@ public final class Manager {
         w.playSound(null, pos.x, pos.y, pos.z, SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.5f, 1.2f);
     }
 
+    private static boolean onCooldown(ServerPlayerEntity p, Profile pr) {
+        long now = p.getServer().getTicks();
+        if (now < pr.cooldown) return true;
+        pr.cooldown = now + 40;
+        return false;
+    }
+
+    /** Admin: wipe a player's Darkener state completely (fixes any stuck state). */
+    public static void reset(DarkenerData data, ServerPlayerEntity p) {
+        Profile pr = data.profiles.get(p.getUuid());
+        if (pr == null) return;
+        clearHeld(p);
+        if (pr.transformed || pr.holding) p.changeGameMode(GameMode.SURVIVAL);
+        data.profiles.remove(p.getUuid());
+        forget(p.getUuid());
+        heavyScans = 3;
+        data.markDirty();
+    }
+
     /** /darkner itemform: enter (or leave) a locked item form that works in any dimension. */
     public static String itemForm(DarkenerData data, ServerPlayerEntity p) {
         Profile pr = data.profile(p.getUuid());
         if (!pr.enabled) return "You are not a Darkener.";
+        if (onCooldown(p, pr)) return "Wait a moment before doing that again.";
         if (pr.holding) return "Put your item down first with /darkner itemhold.";
         if (!pr.transformed) {
             pr.manual = true;
@@ -470,6 +568,7 @@ public final class Manager {
     public static String itemHold(DarkenerData data, ServerPlayerEntity p) {
         Profile pr = data.profile(p.getUuid());
         if (!pr.enabled) return "You are not a Darkener.";
+        if (onCooldown(p, pr)) return "Wait a moment before doing that again.";
         if (pr.holding) {
             ItemStack found = null;
             PlayerInventory inv = p.getInventory();
