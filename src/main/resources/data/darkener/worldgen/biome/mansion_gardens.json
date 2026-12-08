@@ -11,12 +11,12 @@
   "foliage_color": 13132031,
   "particle": {
    "options": {
-    "type": "minecraft:cherry_leaf"
+    "type": "minecraft:cherry_leaves"
    },
    "probability": 0.004
   }
  },
- "carvers": [],
+ "carvers": {},
  "features": [
   [],
   [],
