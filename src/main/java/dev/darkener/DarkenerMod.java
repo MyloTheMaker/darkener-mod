@@ -91,11 +91,80 @@ public class DarkenerMod implements ModInitializer {
                 .then(CommandManager.argument("player", EntityArgumentType.player())
                     .executes(c -> reply(c.getSource(), Manager.fetch(DarkenerData.get(c.getSource().getServer()),
                         EntityArgumentType.getPlayer(c, "player"), c.getSource().getPlayerOrThrow())))))
+            .then(CommandManager.literal("view")
+                .then(CommandManager.argument("on", com.mojang.brigadier.arguments.BoolArgumentType.bool())
+                    .executes(c -> {
+                        ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        Profile pr = data.profile(p.getUuid());
+                        pr.view = com.mojang.brigadier.arguments.BoolArgumentType.getBool(c, "on");
+                        data.markDirty();
+                        return reply(c.getSource(), pr.view ? "You will watch through your carrier's eyes when picked up (sneak to leave)." : "Carrier view off.");
+                    })))
+            .then(CommandManager.literal("gate")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.literal("open").executes(c -> {
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    data.gateOpen = true;
+                    data.markDirty();
+                    return reply(c.getSource(), "Gate open: Darkeners are forced into item form in the Overworld.");
+                }))
+                .then(CommandManager.literal("close").executes(c -> {
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    data.gateOpen = false;
+                    data.markDirty();
+                    return reply(c.getSource(), "Gate closed: Darkeners are released and not forced into item form (locked item forms stay).");
+                }))
+                .then(CommandManager.literal("status").executes(c ->
+                    reply(c.getSource(), "Gate is " + (DarkenerData.get(c.getSource().getServer()).gateOpen ? "open" : "closed") + "."))))
+            .then(CommandManager.literal("ban")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("item", IdentifierArgumentType.identifier())
+                    .suggests((c, b) -> CommandSource.suggestIdentifiers(Registries.ITEM.getIds(), b))
+                    .executes(c -> {
+                        Identifier id = IdentifierArgumentType.getIdentifier(c, "item");
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.banned.add(id.toString());
+                        data.markDirty();
+                        return reply(c.getSource(), id + " can no longer be chosen. Players using it fall back to the player head.");
+                    })))
+            .then(CommandManager.literal("unban")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("item", IdentifierArgumentType.identifier())
+                    .suggests((c, b) -> CommandSource.suggestMatching(DarkenerData.get(c.getSource().getServer()).banned, b))
+                    .executes(c -> {
+                        Identifier id = IdentifierArgumentType.getIdentifier(c, "item");
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.banned.remove(id.toString());
+                        data.markDirty();
+                        return reply(c.getSource(), id + " can be chosen again.");
+                    })))
+            .then(CommandManager.literal("banned")
+                .requires(s -> s.hasPermissionLevel(2))
+                .executes(c -> {
+                    DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                    return reply(c.getSource(), data.banned.isEmpty() ? "No banned items." : "Banned: " + String.join(", ", data.banned));
+                }))
+            .then(CommandManager.literal("goto")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .executes(c -> {
+                        ServerPlayerEntity admin = c.getSource().getPlayerOrThrow();
+                        ServerPlayerEntity t = EntityArgumentType.getPlayer(c, "player");
+                        Profile pr = DarkenerData.get(c.getSource().getServer()).profile(t.getUuid());
+                        if (!pr.transformed || pr.loc == null) return reply(c.getSource(), t.getName().getString() + " is not in item form.");
+                        var w = c.getSource().getServer().getWorld(pr.loc.dim());
+                        if (w == null) return reply(c.getSource(), "That dimension is not loaded.");
+                        var pos = Manager.safeSpot(w, pr.loc.pos());
+                        admin.teleport(w, pos.x, pos.y, pos.z, admin.getYaw(), admin.getPitch());
+                        return reply(c.getSource(), "Teleported to " + t.getName().getString() + "'s item.");
+                    })))
             .then(CommandManager.literal("where")
                 .executes(c -> {
                     ServerPlayerEntity p = c.getSource().getPlayerOrThrow();
                     DarkenerData data = DarkenerData.get(c.getSource().getServer());
-                    c.getSource().sendFeedback(() -> Text.literal("Your item: " + Manager.describe(c.getSource().getServer(), data.profile(p.getUuid()))), false);
+                    c.getSource().sendFeedback(() -> Text.literal("Your item: " + Manager.describe(c.getSource().getServer(), data.profile(p.getUuid()))
+                        + " | Gate: " + (data.gateOpen ? "open" : "closed")), false);
                     return 1;
                 }))
             .then(CommandManager.literal("list")
@@ -207,6 +276,10 @@ public class DarkenerMod implements ModInitializer {
 
     public static void setItem(ServerPlayerEntity p, String itemId) {
         DarkenerData data = DarkenerData.get(p.getServer());
+        if (data.banned.contains(itemId)) {
+            Manager.message(p, "That item is not allowed.");
+            return;
+        }
         Profile pr = data.profile(p.getUuid());
         if (!itemId.equals(pr.item)) pr.snapshot = null; // different item: old saved data no longer applies
         pr.item = itemId;

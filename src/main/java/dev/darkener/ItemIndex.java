@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TreeSet;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -49,11 +50,12 @@ public final class ItemIndex {
         return mods;
     }
 
-    public static List<Entry> filter(String query, String mod) {
+    public static List<Entry> filter(String query, String mod, Set<String> banned) {
         build();
         String q = query == null ? "" : query.toLowerCase(Locale.ROOT).trim();
         List<Entry> out = new ArrayList<>();
         for (Entry e : entries) {
+            if (banned.contains(e.id().toString())) continue;
             if (!"all".equals(mod) && !e.id().getNamespace().equals(mod)) continue;
             if (!q.isEmpty() && !e.search().contains(q)) continue;
             out.add(e);

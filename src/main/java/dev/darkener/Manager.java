@@ -52,6 +52,9 @@ public final class Manager {
     private static final Map<UUID, Boolean> WAS_OVERWORLD = new HashMap<>();
     private static final Map<UUID, ItemStack> SNAP = new HashMap<>();
     private static int heavyScans = 0;
+    private static Set<String> bannedRef = Set.of();
+
+    public static boolean isBanned(String id) { return bannedRef.contains(id); }
 
     private Manager() {}
 
@@ -67,6 +70,7 @@ public final class Manager {
 
     public static void tick(MinecraftServer server) {
         DarkenerData data = DarkenerData.get(server);
+        bannedRef = data.banned;
         for (ServerPlayerEntity p : new ArrayList<>(server.getPlayerManager().getPlayerList())) {
             boolean overworld = inOverworld(p);
             Profile pr = data.profiles.get(p.getUuid());
@@ -76,7 +80,7 @@ public final class Manager {
             if (pr != null) {
                 if ((pr.transformed || pr.holding) && !pr.enabled) {
                     cancel(data, p, pr);
-                } else if (pr.enabled && !pr.transformed && !pr.holding && overworld && !menuOpen) {
+                } else if (pr.enabled && !pr.transformed && !pr.holding && data.gateOpen && overworld && !menuOpen) {
                     transform(data, p, pr);
                 }
             }
@@ -238,10 +242,16 @@ public final class Manager {
             if (!pr.transformed || pr.token == null) continue;
             ServerPlayerEntity d = server.getPlayerManager().getPlayer(e.getKey());
             if (d == null) continue; // offline: item stays wherever it is
+            if (!data.gateOpen && !pr.manual) { // the gate is closed: nobody is forced into item form
+                restore(data, d, pr, d.getServerWorld(), d.getPos());
+                continue;
+            }
             Loc loc = found.get(pr.token);
             if (loc != null) {
+                Loc prev = pr.loc;
                 pr.loc = loc;
                 pr.missing = 0;
+                notice(server, d, pr, prev, loc);
                 ItemStack seen = SNAP.get(pr.token);
                 if (seen != null && !ItemStack.areEqual(seen, pr.snapshot == null ? ItemStack.EMPTY : pr.snapshot)) {
                     pr.snapshot = seen.copy();
@@ -271,6 +281,24 @@ public final class Manager {
                 spawnItem(d.getServerWorld(), d.getPos(), d, pr);
                 data.markDirty();
             }
+        }
+    }
+
+    /** Tells the Darkener (and carrier) when the item is picked up or put down; optionally rides along in the carrier's view. */
+    private static void notice(MinecraftServer server, ServerPlayerEntity d, Profile pr, Loc prev, Loc now) {
+        boolean wasCarried = prev != null && prev.kind() == Kind.PLAYER;
+        boolean isCarried = now.kind() == Kind.PLAYER && now.ref() != null && !now.ref().equals(d.getUuid());
+        UUID prevRef = wasCarried ? prev.ref() : null;
+        if (isCarried && !now.ref().equals(prevRef)) {
+            ServerPlayerEntity h = server.getPlayerManager().getPlayer(now.ref());
+            if (h != null) {
+                d.sendMessage(Text.literal("You were picked up by " + h.getName().getString() + "."), true);
+                h.sendMessage(Text.literal("You picked up " + d.getName().getString() + "."), true);
+                if (pr.view && d.isSpectator()) d.setCameraEntity(h);
+            }
+        } else if (!isCarried && wasCarried) {
+            d.sendMessage(Text.literal("You were put down."), true);
+            if (d.getCameraEntity() != d) d.setCameraEntity(d);
         }
     }
 
@@ -490,6 +518,7 @@ public final class Manager {
     }
 
     public static String describe(MinecraftServer server, Profile pr) {
+        String gate = "";
         if (pr.holding) return "holding their own item";
         if (!pr.transformed) return pr.enabled ? "Darkener (not transformed)" : "not a Darkener";
         Loc l = pr.loc;

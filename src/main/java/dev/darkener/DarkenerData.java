@@ -2,10 +2,14 @@ package dev.darkener;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtList;
+import net.minecraft.nbt.NbtString;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -31,6 +35,7 @@ public class DarkenerData extends PersistentState {
         public boolean manual;   // locked item form: stays an item even in dark worlds
         public boolean holding;  // currently holding their own item in Survival to edit it
         public boolean glow = true;
+        public boolean view;     // spectate through the carrier's eyes while carried
         public ItemStack snapshot; // last seen state of the item (book text, enchants, contents...)
         public int missing; // ticks the item has not been found (not saved)
     }
@@ -38,6 +43,8 @@ public class DarkenerData extends PersistentState {
     public final Map<UUID, Profile> profiles = new HashMap<>();
     public int range = 16;
     public boolean selfService = true;
+    public boolean gateOpen = true;               // when closed, Darkeners are not forced into item form
+    public final Set<String> banned = new TreeSet<>(); // items that cannot be chosen
 
     public static final PersistentState.Type<DarkenerData> TYPE =
         new PersistentState.Type<>(DarkenerData::new, DarkenerData::fromNbt, null);
@@ -54,6 +61,10 @@ public class DarkenerData extends PersistentState {
     public NbtCompound writeNbt(NbtCompound nbt, RegistryWrapper.WrapperLookup lookup) {
         nbt.putInt("range", range);
         nbt.putBoolean("selfService", selfService);
+        nbt.putBoolean("gateOpen", gateOpen);
+        NbtList bl = new NbtList();
+        for (String b : banned) bl.add(NbtString.of(b));
+        nbt.put("banned", bl);
         NbtCompound all = new NbtCompound();
         for (Map.Entry<UUID, Profile> e : profiles.entrySet()) {
             Profile p = e.getValue();
@@ -63,6 +74,7 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("manual", p.manual);
             c.putBoolean("holding", p.holding);
             c.putBoolean("glow", p.glow);
+            c.putBoolean("view", p.view);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -88,6 +100,9 @@ public class DarkenerData extends PersistentState {
         DarkenerData d = new DarkenerData();
         if (nbt.contains("range")) d.range = Math.max(1, nbt.getInt("range"));
         if (nbt.contains("selfService")) d.selfService = nbt.getBoolean("selfService");
+        if (nbt.contains("gateOpen")) d.gateOpen = nbt.getBoolean("gateOpen");
+        NbtList bl = nbt.getList("banned", NbtElement.STRING_TYPE);
+        for (int i = 0; i < bl.size(); i++) d.banned.add(bl.getString(i));
         NbtCompound all = nbt.getCompound("profiles");
         for (String key : all.getKeys()) {
             try {
@@ -98,6 +113,7 @@ public class DarkenerData extends PersistentState {
                 p.manual = c.getBoolean("manual");
                 p.holding = c.getBoolean("holding");
                 p.glow = !c.contains("glow") || c.getBoolean("glow");
+                p.view = c.getBoolean("view");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {

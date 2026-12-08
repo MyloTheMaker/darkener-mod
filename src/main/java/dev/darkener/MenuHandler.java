@@ -54,7 +54,7 @@ public class MenuHandler extends GenericContainerScreenHandler {
         List<String> mods = ItemIndex.mods();
         if (modIdx >= mods.size()) modIdx = 0;
         String mod = mods.get(modIdx);
-        shown = ItemIndex.filter(query, mod);
+        shown = ItemIndex.filter(query, mod, DarkenerData.get(player.getServer()).banned);
         int pages = Math.max(1, (shown.size() + PER_PAGE - 1) / PER_PAGE);
         if (page >= pages) page = pages - 1;
         if (page < 0) page = 0;

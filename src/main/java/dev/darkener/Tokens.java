@@ -63,7 +63,7 @@ public final class Tokens {
 
     public static Item resolve(String id) {
         Identifier ident = Identifier.tryParse(id);
-        if (ident == null) return Items.PLAYER_HEAD;
+        if (ident == null || Manager.isBanned(ident.toString())) return Items.PLAYER_HEAD;
         Item item = Registries.ITEM.getOrEmpty(ident).orElse(Items.PLAYER_HEAD);
         return item == Items.AIR ? Items.PLAYER_HEAD : item;
     }
