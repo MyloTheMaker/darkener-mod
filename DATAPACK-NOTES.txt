@@ -1,0 +1,79 @@
+DARKENER SYSTEM v4 — Minecraft Java 1.21.1
+
+INSTALL
+1. Back up the world.
+2. Remove the old darkeners datapack (do not run multiple versions).
+3. Put this ZIP in <world>/datapacks/ and run /reload.
+4. Tag a player: /tag <player> add darkener
+
+PICKUP FIX
+The previous build used inventory.*; v4 scans the correct player slot groups:
+- container.* (main inventory and hotbar)
+- weapon.offhand
+- armor.head
+
+Picking up a Darkener head in the Overworld should NOT restore the Darkener. It marks the head as found and teleports the spectator Darkener to the carrier each tick. Restoration happens only when the carrier holding that exact head enters a non-Overworld dimension.
+
+ANTI-DUPLICATE
+If no matching head is found in a scanned inventory or loaded dropped-item entity, v4 waits 100 ticks (5 seconds) before recreating it. Finding the head resets the timer. This prevents a one-tick gap during pickup from creating a replacement.
+
+HANDOFF RANGE
+Default is 16 blocks. Change it with:
+  /scoreboard players set #range dk_range 32
+
+ADMIN
+/tag <player> add darkener
+/tag <player> remove darkener
+/function darkeners:admin/recover_all
+
+LIMITATIONS
+- This is a vanilla datapack. It cannot generically inspect arbitrary chests, barrels, shulkers, hoppers, or offline inventories.
+- Heads in unsupported containers/unloaded chunks may be treated as missing and recreated after the 5-second grace period.
+- The item is a player_head with unique custom data and a Darkener ID name. Vanilla datapacks cannot dynamically fetch each player's Mojang skin/profile and apply it.
+- The actual player remains a spectator entity; this is a simulation of item-form.
+- Restored gamemode is Survival.
+
+TEST
+1. Transform a tagged Darkener.
+2. Pick up the head in the Overworld.
+3. Confirm the Darkener remains spectator and follows the carrier.
+4. Carry it into a non-Overworld dimension.
+5. Confirm restoration occurs there.
+
+DARK WORLD INVENTORY SWAP FIX
+Dark worlds swap player inventories, so a carried Darkener head vanishes from the
+carrier's inventory the moment they leave the Overworld. While in the Overworld the
+pack now records (dk_held) which Darkener head each player is holding. When a player
+with dk_held set is found in a non-Overworld dimension, the Darkener is teleported to
+them and set to Survival. The leftover head in their Overworld inventory is removed
+when they next return to the Overworld (dk_stale).
+
+DARKENER RETURNING TO THE OVERWORLD
+When a Darkener leaves a dark world and arrives in the Overworld they transform again and
+their head spawns. The "returning player collects nearby heads" step now skips anyone who
+just transformed, so they no longer pick up their own new head (which removed the item).
+
+LIGHTWORLD OBJECT MENU
+Give a Darkener the menu with:
+  /execute as <player> run function darkeners:gui/open
+This opens a clickable chat menu listing all 1332 vanilla 1.21.1 items, grouped by first
+letter with Prev/Next paging. Hover an item to preview it, click to choose it. [Random]
+picks any item; [Reset to head] goes back to the player head. The choice is stored in
+the player's dk_skin score and is used every time their item is created (transform,
+recreate, drop pickup). Changing it while transformed swaps the live item immediately.
+The player can reopen the menu with /trigger dk_pick set 30003.
+Remove access with: /execute as <player> run function darkeners:gui/revoke
+Modded items are not included (a datapack cannot enumerate other mods' items).
+
+SAFE RESTORE POSITION
+After teleporting a restored Darkener to the carrier, the pack checks that the feet and
+head blocks are free (block tag darkeners:safe: air, water, grass) and moves the player
+up block by block (max 16) until the spot is clear, so they never spawn inside terrain.
+
+TAG REMOVAL / MANUAL CANCELLATION
+- If a transformed player loses the `darkener` tag, the datapack now restores
+  them to Survival on the next tick, resets their tracking state, and removes
+  their matching Darkener head from online inventories and loaded item entities.
+- This prevents the spectator-enforcement loop from keeping an untagged player
+  trapped in Spectator. The cancellation cleanup intentionally removes that
+  Darkener item rather than allowing it to restore the player later.

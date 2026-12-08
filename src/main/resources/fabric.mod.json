@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "darkener",
+  "version": "${version}",
+  "name": "Darkener",
+  "description": "Darkener system: players become an item in the light world and return in dark worlds. Adds /darkener commands and an item picker menu.",
+  "authors": ["Darkener"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.darkener.DarkenerMod"] },
+  "depends": { "fabricloader": ">=0.16.5", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*" }
+}
