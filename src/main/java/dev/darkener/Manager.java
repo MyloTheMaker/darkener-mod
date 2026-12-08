@@ -74,7 +74,7 @@ public final class Manager {
     }
     public static void untrackBlockEntity(BlockEntity be) { BLOCK_ENTITIES.remove(be); }
     public static void forget(UUID player) {
-        Knight.forget(player); LAST_HELD.remove(player); WAS_OVERWORLD.remove(player); }
+        LAST_HELD.remove(player); WAS_OVERWORLD.remove(player); }
 
     private static boolean inOverworld(Entity e) {
         return e.getWorld().getRegistryKey() == World.OVERWORLD;
@@ -101,7 +101,6 @@ public final class Manager {
             boolean transformed = pr != null && pr.transformed;
             if (pr != null && pr.enabled && pr.plantner) plantTick(p, pr, data, overworld);
             if (pr != null && pr.holding && pr.enabled) freeze(server, p, pr);
-            if (pr != null && pr.knight) Knight.tick(p, pr);
 
             // A player arriving back in the Overworld collects Darkener items lying nearby.
             if (was != null && !was && overworld && !transformed) giveNearby(data, p);
@@ -722,7 +721,6 @@ public final class Manager {
     }
 
     public static String describe(MinecraftServer server, Profile pr) {
-        if (pr.knight) return "Roaring Knight" + (pr.fly ? " (levitating)" : "");
         String kind = pr.plantner ? "Plantner: " : "";
         if (!pr.transformed && !pr.holding) return kind + (pr.enabled ? "not transformed" : "not a Darkener");
         if (pr.holding) return "holding their own item";

@@ -40,8 +40,6 @@ public class DarkenerData extends PersistentState {
         public boolean holding;  // currently holding their own item in Survival to edit it
         public boolean glow = true;
         public boolean plantner; // living plant instead of a Darkener object
-        public boolean knight;   // Roaring Knight role (operator-granted)
-        public boolean fly;      // knight levitation
         public boolean planted;  // a Plantner whose item was planted / potted as a block
         public Vec3d holdPos;    // where a holding Darkener is frozen (not saved)
         public RegistryKey<World> holdDim;
@@ -114,8 +112,6 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("plantner", p.plantner);
             c.putBoolean("wilted", p.wilted);
             c.putBoolean("planted", p.planted);
-            c.putBoolean("knight", p.knight);
-            c.putBoolean("fly", p.fly);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -168,8 +164,6 @@ public class DarkenerData extends PersistentState {
                 p.plantner = c.getBoolean("plantner");
                 p.wilted = c.getBoolean("wilted");
                 p.planted = c.getBoolean("planted");
-                p.knight = c.getBoolean("knight");
-                p.fly = c.getBoolean("fly");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {
