@@ -35,6 +35,9 @@ public class DarkenerData extends PersistentState {
         public boolean manual;   // locked item form: stays an item even in dark worlds
         public boolean holding;  // currently holding their own item in Survival to edit it
         public boolean glow = true;
+        public boolean plantner; // living plant instead of a Darkener object
+        public boolean wilted;   // the plant was destroyed while an item: weakened on return
+        public int darkTicks;    // time spent away from the light (not saved)
         public boolean view;     // spectate through the carrier's eyes while carried
         public ItemStack snapshot; // last seen state of the item (book text, enchants, contents...)
         public int missing; // ticks the item has not been found (not saved)
@@ -43,6 +46,7 @@ public class DarkenerData extends PersistentState {
     public final Map<UUID, Profile> profiles = new HashMap<>();
     public int range = 16;
     public boolean selfService = true;
+    public int lightLimit = 10;                   // minutes a Plantner can stay in dark worlds (0 = unlimited)
     public boolean gateOpen = true;               // when closed, Darkeners are not forced into item form
     public final Set<String> banned = new TreeSet<>(); // items that cannot be chosen
 
@@ -62,6 +66,7 @@ public class DarkenerData extends PersistentState {
         nbt.putInt("range", range);
         nbt.putBoolean("selfService", selfService);
         nbt.putBoolean("gateOpen", gateOpen);
+        nbt.putInt("lightLimit", lightLimit);
         NbtList bl = new NbtList();
         for (String b : banned) bl.add(NbtString.of(b));
         nbt.put("banned", bl);
@@ -75,6 +80,8 @@ public class DarkenerData extends PersistentState {
             c.putBoolean("holding", p.holding);
             c.putBoolean("glow", p.glow);
             c.putBoolean("view", p.view);
+            c.putBoolean("plantner", p.plantner);
+            c.putBoolean("wilted", p.wilted);
             c.putString("item", p.item);
             if (p.token != null) c.putString("token", p.token.toString());
             if (p.snapshot != null && !p.snapshot.isEmpty()) {
@@ -100,6 +107,7 @@ public class DarkenerData extends PersistentState {
         DarkenerData d = new DarkenerData();
         if (nbt.contains("range")) d.range = Math.max(1, nbt.getInt("range"));
         if (nbt.contains("selfService")) d.selfService = nbt.getBoolean("selfService");
+        if (nbt.contains("lightLimit")) d.lightLimit = Math.max(0, nbt.getInt("lightLimit"));
         if (nbt.contains("gateOpen")) d.gateOpen = nbt.getBoolean("gateOpen");
         NbtList bl = nbt.getList("banned", NbtElement.STRING_TYPE);
         for (int i = 0; i < bl.size(); i++) d.banned.add(bl.getString(i));
@@ -114,6 +122,8 @@ public class DarkenerData extends PersistentState {
                 p.holding = c.getBoolean("holding");
                 p.glow = !c.contains("glow") || c.getBoolean("glow");
                 p.view = c.getBoolean("view");
+                p.plantner = c.getBoolean("plantner");
+                p.wilted = c.getBoolean("wilted");
                 p.item = c.contains("item") ? c.getString("item") : "minecraft:player_head";
                 if (c.contains("token", NbtElement.STRING_TYPE)) p.token = UUID.fromString(c.getString("token"));
                 if (c.contains("snapshot")) {

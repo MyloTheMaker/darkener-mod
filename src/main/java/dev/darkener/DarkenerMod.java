@@ -39,6 +39,21 @@ public class DarkenerMod implements ModInitializer {
                 .then(CommandManager.argument("player", EntityArgumentType.player())
                     .requires(s -> s.hasPermissionLevel(2))
                     .executes(c -> become(c.getSource(), EntityArgumentType.getPlayer(c, "player")))))
+            .then(CommandManager.literal("plantner")
+                .executes(c -> becomePlantner(c.getSource(), c.getSource().getPlayerOrThrow()))
+                .then(CommandManager.argument("player", EntityArgumentType.player())
+                    .requires(s -> s.hasPermissionLevel(2))
+                    .executes(c -> becomePlantner(c.getSource(), EntityArgumentType.getPlayer(c, "player")))))
+            .then(CommandManager.literal("lightlimit")
+                .requires(s -> s.hasPermissionLevel(2))
+                .then(CommandManager.argument("minutes", IntegerArgumentType.integer(0, 1440))
+                    .executes(c -> {
+                        int m = IntegerArgumentType.getInteger(c, "minutes");
+                        DarkenerData data = DarkenerData.get(c.getSource().getServer());
+                        data.lightLimit = m;
+                        data.markDirty();
+                        return reply(c.getSource(), m == 0 ? "Plantners can stay in dark worlds indefinitely." : "Plantners wilt after " + m + " minutes in dark worlds.");
+                    })))
             .then(CommandManager.literal("revert")
                 .executes(c -> revert(c.getSource(), c.getSource().getPlayerOrThrow()))
                 .then(CommandManager.argument("player", EntityArgumentType.player())
@@ -236,8 +251,23 @@ public class DarkenerMod implements ModInitializer {
         if (denied(src, data, target)) return 0;
         Profile pr = data.profile(target.getUuid());
         pr.enabled = true;
+        pr.plantner = false;
         data.markDirty();
         src.sendFeedback(() -> Text.literal(target.getName().getString() + " is now a Darkener."), false);
+        openMenu(target, "");
+        return 1;
+    }
+
+    private static int becomePlantner(ServerCommandSource src, ServerPlayerEntity target) {
+        DarkenerData data = DarkenerData.get(src.getServer());
+        if (denied(src, data, target)) return 0;
+        Profile pr = data.profile(target.getUuid());
+        pr.enabled = true;
+        pr.plantner = true;
+        if (!ItemIndex.isPlant(pr.item)) { pr.item = "minecraft:poppy"; pr.snapshot = null; }
+        if (pr.transformed) Manager.refreshItem(data, target, pr);
+        data.markDirty();
+        src.sendFeedback(() -> Text.literal(target.getName().getString() + " is now a Plantner."), false);
         openMenu(target, "");
         return 1;
     }
@@ -281,6 +311,10 @@ public class DarkenerMod implements ModInitializer {
             return;
         }
         Profile pr = data.profile(p.getUuid());
+        if (pr.plantner && !ItemIndex.isPlant(itemId)) {
+            Manager.message(p, "A Plantner can only be a plant.");
+            return;
+        }
         if (!itemId.equals(pr.item)) pr.snapshot = null; // different item: old saved data no longer applies
         pr.item = itemId;
         Manager.refreshItem(data, p, pr);

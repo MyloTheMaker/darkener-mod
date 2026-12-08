@@ -54,7 +54,8 @@ public class MenuHandler extends GenericContainerScreenHandler {
         List<String> mods = ItemIndex.mods();
         if (modIdx >= mods.size()) modIdx = 0;
         String mod = mods.get(modIdx);
-        shown = ItemIndex.filter(query, mod, DarkenerData.get(player.getServer()).banned);
+        shown = ItemIndex.filter(query, mod, DarkenerData.get(player.getServer()).banned,
+            DarkenerData.get(player.getServer()).profile(player.getUuid()).plantner);
         int pages = Math.max(1, (shown.size() + PER_PAGE - 1) / PER_PAGE);
         if (page >= pages) page = pages - 1;
         if (page < 0) page = 0;
@@ -85,7 +86,7 @@ public class MenuHandler extends GenericContainerScreenHandler {
         inv.setStack(49, named(Items.PAPER, "Page " + (page + 1) + "/" + pages, Formatting.WHITE,
             shown.size() + " items", qline));
         inv.setStack(50, named(Items.ENDER_EYE, "Random item", Formatting.LIGHT_PURPLE));
-        inv.setStack(51, named(Items.PLAYER_HEAD, "Reset to player head", Formatting.RED));
+        inv.setStack(51, named(pr.plantner ? Items.POPPY : Items.PLAYER_HEAD, pr.plantner ? "Reset to poppy" : "Reset to player head", Formatting.RED));
         inv.setStack(52, named(Items.BARRIER, "Clear search and filter", Formatting.RED));
         inv.setStack(53, named(Items.OAK_DOOR, "Close", Formatting.WHITE));
     }
@@ -111,7 +112,7 @@ public class MenuHandler extends GenericContainerScreenHandler {
                     case 50 -> {
                         if (!shown.isEmpty()) choose(shown.get(RNG.nextInt(shown.size())).id().toString());
                     }
-                    case 51 -> choose("minecraft:player_head");
+                    case 51 -> choose(DarkenerData.get(player.getServer()).profile(player.getUuid()).plantner ? "minecraft:poppy" : "minecraft:player_head");
                     case 52 -> { query = ""; modIdx = 0; page = 0; refresh(); }
                     case 53 -> player.closeHandledScreen();
                     default -> { }

@@ -15,6 +15,8 @@ import java.util.UUID;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.LivingEntity;
@@ -85,6 +87,7 @@ public final class Manager {
                 }
             }
             boolean transformed = pr != null && pr.transformed;
+            if (pr != null && pr.enabled && pr.plantner) plantTick(p, pr, data, overworld);
 
             // A player arriving back in the Overworld collects Darkener items lying nearby.
             if (was != null && !was && overworld && !transformed) giveNearby(data, p);
@@ -96,6 +99,20 @@ public final class Manager {
             }
         }
         if (server.getTicks() % SCAN_INTERVAL == 0) scan(server, data);
+    }
+
+    /** Plantners are living plants: they can only survive a limited time away from the light. */
+    private static void plantTick(ServerPlayerEntity p, Profile pr, DarkenerData data, boolean overworld) {
+        int limit = data.lightLimit * 1200; // minutes -> ticks (always a multiple of 80)
+        if (limit <= 0) { pr.darkTicks = 0; return; }
+        if (!overworld) pr.darkTicks++;
+        else if (pr.darkTicks > 0) pr.darkTicks = Math.max(0, pr.darkTicks - 4); // the light heals faster than the dark drains
+        if (overworld) return;
+        if (pr.darkTicks == limit / 2) p.sendMessage(Text.literal("The darkness is draining you. You need light."), true);
+        if (pr.darkTicks >= limit && !p.isSpectator() && !p.isCreative() && pr.darkTicks % 80 == 0) {
+            if (pr.darkTicks == limit) p.sendMessage(Text.literal("You are wilting without light!"), true);
+            p.damage(p.getServerWorld().getDamageSources().wither(), 2.0f);
+        }
     }
 
     // ------------------------------------------------------------ transform
@@ -119,7 +136,7 @@ public final class Manager {
         e.setVelocity(Vec3d.ZERO);
         e.setPickupDelay(0);
         e.setNeverDespawn();
-        e.setInvulnerable(true);
+        e.setInvulnerable(!pr.plantner); // a plant can burn or be crushed
         e.setGlowing(pr.glow);
         e.setCustomName(stack.getName());
         e.setCustomNameVisible(true);
@@ -170,6 +187,12 @@ public final class Manager {
         d.teleport(w, safe.x, safe.y, safe.z, d.getYaw(), d.getPitch());
         d.changeGameMode(GameMode.SURVIVAL);
         d.sendMessage(Text.literal("You have returned in the dark world."), true);
+        if (pr.wilted) {
+            pr.wilted = false;
+            d.addStatusEffect(new StatusEffectInstance(StatusEffects.WEAKNESS, 1200, 0));
+            d.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 1200, 0));
+            d.sendMessage(Text.literal("Your plant was damaged. You feel wilted."), false);
+        }
         fx(w, safe);
         if (pr.token != null) LAST_HELD.values().removeIf(t -> t.equals(pr.token));
         pr.transformed = false;
@@ -276,6 +299,7 @@ public final class Manager {
             if (pr.loc != null && unreachable(server, pr.loc)) { pr.missing = 0; continue; }
             pr.missing += SCAN_INTERVAL;
             if (pr.missing >= RECREATE_AFTER) {
+                if (pr.plantner) pr.wilted = true; // the plant was destroyed
                 pr.token = UUID.randomUUID();
                 pr.missing = 0;
                 spawnItem(d.getServerWorld(), d.getPos(), d, pr);
@@ -518,7 +542,8 @@ public final class Manager {
     }
 
     public static String describe(MinecraftServer server, Profile pr) {
-        String gate = "";
+        String kind = pr.plantner ? "Plantner: " : "";
+        if (!pr.transformed && !pr.holding) return kind + (pr.enabled ? "not transformed" : "not a Darkener");
         if (pr.holding) return "holding their own item";
         if (!pr.transformed) return pr.enabled ? "Darkener (not transformed)" : "not a Darkener";
         Loc l = pr.loc;
@@ -530,7 +555,7 @@ public final class Manager {
             case ENTITY -> "held by an entity or in an entity's storage";
             case BLOCK -> "in a container";
         };
-        return (pr.manual ? "[locked] " : "") + where + " at " + (int) l.pos().x + " " + (int) l.pos().y + " " + (int) l.pos().z + " in " + l.dim().getValue();
+        return kind + (pr.manual ? "[locked] " : "") + where + " at " + (int) l.pos().x + " " + (int) l.pos().y + " " + (int) l.pos().z + " in " + l.dim().getValue();
     }
 
     private static String name(MinecraftServer server, UUID id) {
