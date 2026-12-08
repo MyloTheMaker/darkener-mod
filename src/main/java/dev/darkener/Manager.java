@@ -391,20 +391,20 @@ public final class Manager {
         w.playSound(null, pos.x, pos.y, pos.z, SoundEvents.ENTITY_ENDERMAN_TELEPORT, SoundCategory.PLAYERS, 0.5f, 1.2f);
     }
 
-    /** /darkener itemform: enter (or leave) a locked item form that works in any dimension. */
+    /** /darkner itemform: enter (or leave) a locked item form that works in any dimension. */
     public static String itemForm(DarkenerData data, ServerPlayerEntity p) {
         Profile pr = data.profile(p.getUuid());
         if (!pr.enabled) return "You are not a Darkener.";
-        if (pr.holding) return "Put your item down first with /darkener itemhold.";
+        if (pr.holding) return "Put your item down first with /darkner itemhold.";
         if (!pr.transformed) {
             pr.manual = true;
             transform(data, p, pr);
-            return "You are now in item form. It stays locked until you use /darkener itemform again.";
+            return "You are now in item form. It stays locked until you use /darkner itemform again.";
         }
         if (!pr.manual) {
             pr.manual = true;
             data.markDirty();
-            return "Item form locked: you stay an object even in dark worlds. Use /darkener itemform again to release.";
+            return "Item form locked: you stay an object even in dark worlds. Use /darkner itemform again to release.";
         }
         pr.manual = false;
         data.markDirty();
@@ -414,7 +414,7 @@ public final class Manager {
         return "You left item form.";
     }
 
-    /** /darkener itemhold: hold your own item in Survival so you can edit it, then use it again to turn back. */
+    /** /darkner itemhold: hold your own item in Survival so you can edit it, then use it again to turn back. */
     public static String itemHold(DarkenerData data, ServerPlayerEntity p) {
         Profile pr = data.profile(p.getUuid());
         if (!pr.enabled) return "You are not a Darkener.";
@@ -449,7 +449,7 @@ public final class Manager {
         p.getInventory().offerOrDrop(Tokens.make(p, pr.item, null, pr.snapshot));
         fx(w, safe);
         data.markDirty();
-        return "You are holding your item. Edit it, then use /darkener itemhold again to turn back into it.";
+        return "You are holding your item. Edit it, then use /darkner itemhold again to turn back into it.";
     }
 
     /** Removes held (editable) Darkener items from a player's inventory. */

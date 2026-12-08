@@ -33,7 +33,7 @@ public class DarkenerMod implements ModInitializer {
     }
 
     private static void register(CommandDispatcher<ServerCommandSource> d) {
-        d.register(CommandManager.literal("darkener")
+        com.mojang.brigadier.tree.LiteralCommandNode<ServerCommandSource> root = d.register(CommandManager.literal("darkner")
             .then(CommandManager.literal("become")
                 .executes(c -> become(c.getSource(), c.getSource().getPlayerOrThrow()))
                 .then(CommandManager.argument("player", EntityArgumentType.player())
@@ -123,7 +123,7 @@ public class DarkenerMod implements ModInitializer {
                         DarkenerData data = DarkenerData.get(c.getSource().getServer());
                         data.selfService = v;
                         data.markDirty();
-                        c.getSource().sendFeedback(() -> Text.literal("Players " + (v ? "can" : "cannot") + " use /darkener become and revert on themselves."), false);
+                        c.getSource().sendFeedback(() -> Text.literal("Players " + (v ? "can" : "cannot") + " use /darkner become and revert on themselves."), false);
                         return 1;
                     })))
             .then(CommandManager.literal("recover")
@@ -144,6 +144,8 @@ public class DarkenerMod implements ModInitializer {
                         c.getSource().sendFeedback(() -> Text.literal("Darkener pickup range set to " + n + " blocks."), false);
                         return n;
                     }))));
+        // /darkener still works as an alias
+        d.register(CommandManager.literal("darkener").redirect(root));
     }
 
     private static int reply(ServerCommandSource src, String msg) {
@@ -186,7 +188,7 @@ public class DarkenerMod implements ModInitializer {
         DarkenerData data = DarkenerData.get(src.getServer());
         Profile pr = data.profiles.get(target.getUuid());
         if (pr == null || !pr.enabled) {
-            src.sendError(Text.literal(target.getName().getString() + " is not a Darkener. Use /darkener become first."));
+            src.sendError(Text.literal(target.getName().getString() + " is not a Darkener. Use /darkner become first."));
             return 0;
         }
         openMenu(target, query);

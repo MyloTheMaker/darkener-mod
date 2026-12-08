@@ -81,7 +81,7 @@ public class MenuHandler extends GenericContainerScreenHandler {
         cur.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Current: " + cur.getItem().getName().getString())
             .styled(s -> s.withColor(Formatting.GREEN).withItalic(false)));
         inv.setStack(48, cur);
-        String qline = query.isEmpty() ? "No search (use /darkener search <text>)" : "Search: " + query;
+        String qline = query.isEmpty() ? "No search (use /darkner search <text>)" : "Search: " + query;
         inv.setStack(49, named(Items.PAPER, "Page " + (page + 1) + "/" + pages, Formatting.WHITE,
             shown.size() + " items", qline));
         inv.setStack(50, named(Items.ENDER_EYE, "Random item", Formatting.LIGHT_PURPLE));
